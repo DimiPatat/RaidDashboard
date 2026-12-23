@@ -1,0 +1,574 @@
+/* Raid dashboard — read-only front end for the guild Google Sheet.
+ * Reads the sheet's own tabs (js/sheet.js), turns them into what the pages show (js/model.js) and draws them.
+ * It never writes anything and calls nothing but the Google Sheets API (plus data/demo.json while in demo mode).
+ */
+(() => {
+  "use strict";
+
+  // ───────────────────────── config ─────────────────────────
+  const DEFAULT_TABS = {
+    monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster",
+  };
+  const C = window.DASHBOARD_CONFIG || {};
+  const CFG = Object.assign(
+    { sheetId: "", apiKey: "", apiBase: "", theme: "venomous-abyss", refreshMinutes: 10, guildName: "", timezone: "Europe/Brussels", countUpcomingNights: false, demo: false },
+    C, { tabs: Object.assign({}, DEFAULT_TABS, C.tabs || {}) }
+  );
+  const M = window.RaidModel;
+  const params = new URLSearchParams(location.search);
+  const DEMO = CFG.demo || params.has("demo") || !CFG.sheetId || !CFG.apiKey;
+
+  const PAGES = [
+    ["overview", "Overview", "🏠"], ["calendar", "Calendar", "📅"], ["roster", "Roster", "👥"],
+    ["attendance", "Attendance", "📊"], ["groups", "Groups", "🧩"], ["logs", "Logs", "📜"],
+  ];
+  const NIGHTS = [["monday", "Mon"], ["wednesday", "Wed"]];
+  const ROLES = {
+    Tank: { icon: "🛡️", label: "Tanks" }, Healer: { icon: "💚", label: "Healers" },
+    Melee: { icon: "⚔️", label: "Melee" }, Ranged: { icon: "🏹", label: "Ranged" },
+  };
+  const ROLE_KEYS = Object.keys(ROLES);
+  const CLASS_COLORS = {
+    "Death Knight": "#C41E3A", "Demon Hunter": "#A330C9", "Druid": "#FF7C0A", "Evoker": "#33937F", "Hunter": "#AAD372",
+    "Mage": "#3FC7EB", "Monk": "#00FF98", "Paladin": "#F48CBA", "Priest": "#FFFFFF", "Rogue": "#FFF468",
+    "Shaman": "#0070DD", "Warlock": "#8788EE", "Warrior": "#C69B6D",
+  };
+  const GROUPS = [["g1", "Group 1"], ["g2", "Group 2"], ["g3", "Group 3"], ["g4", "Group 4"], ["bench", "Bench"]];
+  const DIFFS = [["normal", "Normal"], ["heroic", "Heroic"], ["mythic", "Mythic"]];
+
+  const state = {
+    model: null, demo: DEMO, demoNow: null,
+    page: "overview", night: "monday", boss: 0, tier: 0,
+    nightFilter: "all",
+    rosterRole: "all", rosterSearch: "", rosterSort: { key: "name", dir: 1 },
+    themeInfo: null,
+  };
+
+  // ───────────────────── safe HTML templating ─────────────────────
+  // Every interpolated value is escaped unless it is a Raw (the result of html``).
+  class Raw { constructor(s) { this.s = s; } }
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const part = v => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(part).join("") : v == null || v === false ? "" : esc(v));
+  const html = (strings, ...vals) => new Raw(strings.reduce((o, s, i) => o + s + (i < vals.length ? part(vals[i]) : ""), ""));
+
+  // ───────────────────────── time helpers ─────────────────────────
+  const S = () => state.model;
+  const tz = () => (S() && S().timezone) || CFG.timezone;
+  const todayKey = () => S().calendar.today;
+  const keyMs = M.keyMs;
+  const dm = key => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dowOf = key => DOW[M.dowOfKey(key)];
+  const fmtKeyLong = key => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short", year: "numeric" }).format(new Date(keyMs(key)));
+  const fmtDateLong = ms => new Intl.DateTimeFormat("en-GB", { timeZone: tz(), weekday: "short", day: "2-digit", month: "short", year: "numeric" }).format(new Date(ms));
+  const fmtShort = ms => { const p = M.dayKeyIn(ms, tz()); const t = new Intl.DateTimeFormat("en-GB", { timeZone: tz(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms)); return `${dm(p)} ${t}`; };
+  const fmtDur = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`; };
+  const daysUntilKey = key => Math.round((keyMs(key) - keyMs(todayKey())) / 86400000);
+  const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+  const pctClass = p => (p >= 75 ? "good" : p >= 50 ? "warn" : "bad");
+
+  function countdown(key) {
+    const d = daysUntilKey(key);
+    if (d < 0) return html`<span class="badge muted">done</span>`;
+    if (d === 0) return html`<span class="badge good">tonight</span>`;
+    if (d === 1) return html`<span class="badge good">tomorrow</span>`;
+    return html`<span class="badge ${d <= 7 ? "good" : "warn"}">in ${d} days</span>`;
+  }
+
+  // ───────────────────────── data helpers ─────────────────────────
+  const classColor = cls => CLASS_COLORS[cls] || "var(--text)";
+  const rosterByName = () => Object.fromEntries((S().roster || []).map(r => [r.name, r]));
+  const nameSpan = (name, cls) => html`<span class="pname" style="color:${classColor(cls)}">${name}</span>`;
+  const roleIcon = r => (ROLES[r] ? ROLES[r].icon : "•");
+
+  function attIdx(night) {
+    const A = S().attendance;
+    const idx = [];
+    if (A) A.events.forEach((e, i) => { if (night === "all" || e.night === night) idx.push(i); });
+    return idx;
+  }
+  function attendanceStats() {
+    const A = S().attendance, out = {};
+    if (!A) return out;
+    A.rows.forEach(r => {
+      const calc = night => {
+        const idx = attIdx(night);
+        const a = idx.reduce((n, i) => n + (r.cells[i] === "1" ? 1 : 0), 0);
+        return { a, t: idx.length, p: pct(a, idx.length) };
+      };
+      out[r.name] = { mon: calc("monday"), wed: calc("wednesday"), all: calc("all") };
+    });
+    return out;
+  }
+  const guildAvg = stats => { const k = Object.keys(stats); return k.length && stats[k[0]].all.t ? Math.round(k.reduce((n, x) => n + stats[x].all.p, 0) / k.length) : null; };
+
+  // ───────────────────────── shared UI pieces ─────────────────────────
+  function toggle(action, options, current) {
+    return html`<div class="seg">${options.map(([v, label]) =>
+      html`<button type="button" class="${String(current) === String(v) ? "on" : ""}" data-act="${action}" data-v="${v}">${label}</button>`)}</div>`;
+  }
+  const kpi = (label, value, sub, cls = "") => html`<div class="kpi panel"><div class="kpi-l">${label}</div><div class="kpi-v ${cls}">${value}</div>${sub ? html`<div class="kpi-s">${sub}</div>` : ""}</div>`;
+  const empty = msg => html`<div class="panel empty">${msg}</div>`;
+
+  function buffPanel(buffs, subtitle) {
+    if (!buffs || !buffs.list.length) return empty("No buff data in the sheet.");
+    return html`<section class="panel">
+      <header class="ph"><h2>Raid buffs</h2><span class="badge ${buffs.covered === buffs.total ? "good" : "warn"}">${buffs.covered} / ${buffs.total} covered</span></header>
+      ${subtitle ? html`<p class="muted small">${subtitle}</p>` : ""}
+      <div class="buffs">${buffs.list.map(b => html`<div class="buff ${b.ok ? "ok" : "no"}">
+        <span class="buff-n">${b.buff}</span><span class="buff-c" style="color:${classColor(b.cls)}">${b.cls}</span><span class="buff-i">${b.ok ? "✅" : "❌"}</span></div>`)}</div>
+    </section>`;
+  }
+
+  // ───────────────────────── page: overview ─────────────────────────
+  function nightCard(key) {
+    const n = S().nights[key];
+    const label = key === "monday" ? "Monday" : "Wednesday";
+    if (!n) return html`<section class="panel night"><header class="ph"><h2>${label}</h2></header><p class="muted">No event found in the ${label} tab.</p></section>`;
+    const total = n.rosterSize || 1, c = n.counts;
+    const roleTiles = ROLE_KEYS.map(r => html`<div class="tile"><div class="tile-i">${ROLES[r].icon}</div><div class="tile-l">${ROLES[r].label}</div><div class="tile-v">${n.roleCounts[r] || 0}</div></div>`);
+    const extra = [n.roleCounts.Late ? `${n.roleCounts.Late} late` : "", n.roleCounts.Bench ? `${n.roleCounts.Bench} bench` : ""].filter(Boolean).join(" · ");
+    return html`<section class="panel night">
+      <header class="ph">
+        <div><h2>${n.title || label}</h2><div class="muted">${fmtKeyLong(n.dateKey)}</div></div>
+        ${n.skipped ? html`<span class="badge bad">⏸ skipped</span>` : countdown(n.dateKey)}
+      </header>
+      <div class="stackbar" role="img" aria-label="Attending ${c.attending}, absent or tentative ${c.absent}, no response ${c.none}">
+        <i class="s-good" style="width:${pct(c.attending, total)}%"></i><i class="s-warn" style="width:${pct(c.absent, total)}%"></i><i class="s-bad" style="width:${pct(c.none, total)}%"></i>
+      </div>
+      <div class="legend small">
+        <span><i class="dot s-good"></i>Attending <b>${c.attending}</b></span>
+        <span><i class="dot s-warn"></i>Absent / tentative <b>${c.absent}</b></span>
+        <span><i class="dot s-bad"></i>No response <b>${c.none}</b></span>
+        <span class="muted">of ${n.rosterSize} raiders</span>
+      </div>
+      <div class="tiles">${roleTiles}</div>
+      ${extra ? html`<p class="muted small">${extra}</p>` : ""}
+      <div class="missing">
+        <h3>❌ Not signed up (${n.missing.length})</h3>
+        ${n.missing.length ? html`<div class="chips">${n.missing.map(nm => html`<span class="chip">${nameSpan(nm, (rosterByName()[nm] || {}).class)}</span>`)}</div>` : html`<p class="good-t">Everyone has responded 🎉</p>`}
+      </div>
+    </section>`;
+  }
+
+  function raidDays() {
+    const days = [];
+    S().calendar.weeks.forEach(w => w.days.forEach(d => { if (d.type === "RAID") days.push(d); }));
+    return days;
+  }
+  function countsText(c) {
+    if (!c) return "";
+    if (c.absent == null) return html`<span class="good-t">${c.attending}</span> attended`;
+    return html`<span class="good-t">${c.attending}</span> · <span class="warn-t">${c.absent}</span> · <span class="bad-t">${c.none}</span>`;
+  }
+  function upcomingPanel(limit) {
+    const days = raidDays().filter(d => !d.isPast);
+    return html`<section class="panel">
+      <header class="ph"><h2>Upcoming nights</h2></header>
+      ${days.length ? html`<ul class="upcoming">${days.slice(0, limit).map(d => {
+        const st = calStatus(d);
+        return html`<li class="${st.cls}"><div><b>${dowOf(d.key)} ${dm(d.key)}</b><div class="small muted">${st.label}${d.title ? " · " + d.title : ""}${d.skipped && d.note ? " · " + d.note : ""}</div></div>
+          <div class="small right">${countsText(d.counts)}</div></li>`;
+      })}</ul>` : html`<p class="muted">No upcoming raid nights in the calendar window.</p>`}
+    </section>`;
+  }
+
+  function pageOverview() {
+    const s = S(), stats = attendanceStats(), avg = guildAvg(stats), n = s.nights[state.night];
+    return html`
+      <div class="grid two">${nightCard("monday")}${nightCard("wednesday")}</div>
+      <div class="grid kpis">
+        ${kpi("Roster", `${s.roster.length} raiders`)}
+        ${kpi("Raid nights (last 30 days)", attIdx("all").length)}
+        ${kpi("Guild attendance", avg === null ? "–" : avg + "%", "", avg === null ? "" : pctClass(avg))}
+        ${kpi("Next break", nextBreakText() || "none planned")}
+      </div>
+      <div class="grid two">
+        <div>
+          <div class="row-between"><h3 class="h-inline">Buff coverage for</h3>${toggle("night", NIGHTS, state.night)}</div>
+          ${buffPanel(n && n.buffs, n ? `Based on who has signed up for ${n.title} (${fmtKeyLong(n.dateKey)}): Tank / Healer / Melee / Ranged only.` : "")}
+        </div>
+        ${upcomingPanel(6)}
+      </div>`;
+  }
+
+  // ───────────────────────── page: calendar ─────────────────────────
+  function calStatus(d) {
+    if (d.skipped) return { cls: "c-skip", label: d.status === "POSTED" ? "Skipped (event still posted)" : "Skipped", mark: "⏸" };
+    if (d.status === "POSTED") return d.isPast ? { cls: "c-past", label: "Event", mark: "✔" } : { cls: "c-posted", label: "Event posted", mark: "✔" };
+    if (d.status === "PLANNED") return { cls: "c-plan", label: "Not created yet", mark: "＋" };
+    return { cls: "c-none", label: "No event", mark: "–" };
+  }
+  // consecutive skipped raid nights (no un-skipped raid night in between) form one break
+  function breaks() {
+    const list = []; let cur = null;
+    raidDays().forEach(d => {
+      if (d.skipped) { if (!cur) { cur = { from: d.key, to: d.key, n: 0, note: d.note }; list.push(cur); } cur.to = d.key; cur.n++; if (!cur.note) cur.note = d.note; } else cur = null;
+    });
+    return list.filter(b => b.to >= todayKey());
+  }
+  const nextBreakText = () => { const b = breaks()[0]; return b ? (b.from === b.to ? dm(b.from) : `${dm(b.from)} – ${dm(b.to)}`) : ""; };
+
+  function pageCalendar() {
+    const cal = S().calendar, bs = breaks();
+    const rows = cal.weeks.map(w => html`<tr>
+      <th>W${String(w.week).padStart(2, "0")} <span class="muted small">${dm(w.start)} – ${dm(w.end)}</span>${w.current ? html` <span class="badge good">this week</span>` : ""}</th>
+      ${w.days.map(d => {
+        if (d.type === "OFF") return html`<td class="off ${d.isToday ? "today" : ""}">–</td>`;
+        const st = calStatus(d), c = d.counts;
+        return html`<td class="raid ${st.cls} ${d.isToday ? "today" : ""}" title="${st.label}${d.title ? " · " + d.title : ""}${d.note ? " · " + d.note : ""}">
+          <div class="cal-d">${dm(d.key)} <span>${st.mark}</span></div>
+          ${c && !d.skipped ? html`<div class="cal-c small">${c.absent == null ? html`${c.attending} attended` : html`${c.attending} ✓ · ${c.absent} ✗ · ${c.none} ?`}</div>` : html`<div class="cal-c small">${st.label}</div>`}
+        </td>`;
+      })}</tr>`);
+    const ct = S().calendarTabRefreshed;
+    return html`
+      ${bs.map(b => html`<div class="banner">⏸ <b>${b.from === b.to ? "Skipped night" : "Break"}: ${dm(b.from)}${b.from === b.to ? "" : " – " + dm(b.to)}</b>${b.note ? html` · ${b.note}` : ""}
+        <span class="muted">(${b.n} night${b.n === 1 ? "" : "s"} · from the Skip dates tab)</span></div>`)}
+      <div class="grid cal-grid">
+        <section class="panel">
+          <header class="ph"><h2>Raid calendar (${cal.weeks.length} weeks)</h2>
+            <div class="legend small">
+              <span><i class="dot c-posted"></i>Event posted</span><span><i class="dot c-plan"></i>Not created yet</span>
+              <span><i class="dot c-skip"></i>Skipped / break</span><span><i class="dot c-past"></i>Past event</span></div></header>
+          <div class="scroll"><table class="cal"><thead><tr><th>Week</th>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(x => html`<th>${x}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>
+          <p class="muted small">✓ attending · ✗ absent / tentative · ? no response. Skipped nights come from the <b>Skip dates</b> tab, events and counts from the Monday / Wednesday, Attendance and Calendar tabs${ct ? html` (the Calendar tab itself was last refreshed ${ct.label})` : ""}.</p>
+        </section>
+        ${upcomingPanel(8)}
+      </div>`;
+  }
+
+  // ───────────────────────── page: roster ─────────────────────────
+  const emptyStat = { mon: { p: 0, t: 0 }, wed: { p: 0, t: 0 }, all: { p: 0, t: 0 } };
+  function rosterRows() {
+    const stats = attendanceStats();
+    let rows = S().roster.map(r => Object.assign({}, r, { st: stats[r.name] || emptyStat }));
+    if (state.rosterRole !== "all") rows = rows.filter(r => r.role === state.rosterRole);
+    const q = state.rosterSearch.trim().toLowerCase();
+    if (q) rows = rows.filter(r => (r.name + " " + r.charName + " " + r.class).toLowerCase().includes(q));
+    const { key, dir } = state.rosterSort;
+    const val = r => ({ name: r.name.toLowerCase(), char: r.charName.toLowerCase(), class: r.class.toLowerCase(), role: ROLE_KEYS.indexOf(r.role), mon: r.st.mon.p, wed: r.st.wed.p, all: r.st.all.p, last: r.lastSignup || 0 })[key];
+    rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * dir; });
+    return rows;
+  }
+  function rosterTable() {
+    const rows = rosterRows();
+    const th = (k, label) => html`<th class="sortable" data-act="sort" data-v="${k}">${label}${state.rosterSort.key === k ? (state.rosterSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+    const cell = x => (x.t ? html`<td class="${pctClass(x.p)}-t">${x.p}%</td>` : html`<td class="muted">–</td>`);
+    return html`<div class="scroll"><table class="tbl">
+      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}${th("class", "Class")}${th("role", "Role")}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
+      <tbody>${rows.length ? rows.map(r => html`<tr>
+        <td>${nameSpan(r.name, r.class)}</td>
+        <td class="small">${r.charName || "–"}</td>
+        <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
+        <td>${roleIcon(r.role)} <span class="small muted">${r.role}</span></td>
+        ${cell(r.st.mon)}${cell(r.st.wed)}
+        <td>${r.st.all.t ? html`<span class="pill ${pctClass(r.st.all.p)}">${r.st.all.p}%</span>` : html`<span class="muted">–</span>`}</td>
+        <td class="small">${r.lastSignup ? fmtShort(r.lastSignup) : "–"}</td>
+        <td class="small">${r.trial ? html`<span class="badge warn">trial</span>` : ""}${r.joined ? html` <span class="muted">since ${dm(r.joined)}</span>` : ""}</td></tr>`) : html`<tr><td colspan="9" class="muted">No raiders match.</td></tr>`}</tbody></table></div>
+      <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.</p>`;
+  }
+  function pageRoster() {
+    const roster = S().roster;
+    const count = r => roster.filter(x => x.role === r).length;
+    const classes = {};
+    roster.forEach(r => { if (r.class) classes[r.class] = (classes[r.class] || 0) + 1; });
+    const covered = new Set(Object.keys(classes));
+    const defs = S().buffDefs;
+    const buffsOk = defs.filter(b => covered.has(b.cls)).length;
+    const dist = Object.entries(classes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const maxN = Math.max(1, ...dist.map(d => d[1]));
+    return html`
+      <div class="grid kpis6">
+        ${kpi("Roster", roster.length + " raiders")}
+        ${ROLE_KEYS.map(r => kpi(ROLES[r].icon + " " + ROLES[r].label, count(r)))}
+        ${kpi("Buffs (roster)", defs.length ? `${buffsOk} / ${defs.length}` : "–", "", defs.length ? (buffsOk === defs.length ? "good" : "warn") : "")}
+      </div>
+      <div class="grid roster-grid">
+        <section class="panel">
+          <div class="toolbar">
+            <input id="roster-search" type="search" placeholder="Search raider, character, class…" value="${state.rosterSearch}" aria-label="Search roster">
+            ${toggle("rrole", [["all", `All (${roster.length})`], ...ROLE_KEYS.map(r => [r, `${ROLES[r].icon} ${count(r)}`])], state.rosterRole)}
+          </div>
+          <div id="roster-table">${rosterTable()}</div>
+        </section>
+        <section class="panel">
+          <header class="ph"><h2>Class distribution</h2></header>
+          <div class="dist">${dist.map(([cls, n]) => html`<div class="dist-r"><span style="color:${classColor(cls)}">${cls}</span>
+            <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
+        </section>
+      </div>`;
+  }
+
+  // ───────────────────────── page: attendance ─────────────────────────
+  function lineChart(points) {
+    if (!points.length) return html`<p class="muted">No past raid nights in the sheet.</p>`;
+    const W = 900, H = 250, L = 42, R = 14, T = 14, B = 46;
+    const vals = points.map(p => p.v);
+    const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = 100;
+    const x = i => L + (points.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (points.length - 1));
+    const y = v => T + ((hi - v) * (H - T - B)) / (hi - lo);
+    const step = hi - lo > 50 ? 20 : 10;
+    const grid = []; for (let v = lo; v <= hi; v += step) grid.push(v);
+    const labelEvery = Math.ceil(points.length / 18);
+    const n = points.length; let sx = 0, sy = 0, sxy = 0, sxx = 0;
+    vals.forEach((v, i) => { sx += i; sy += v; sxy += i * v; sxx += i * i; });
+    const den = n * sxx - sx * sx;
+    const slope = den ? (n * sxy - sx * sy) / den : 0, icpt = (sy - slope * sx) / n;
+    const clamp = v => Math.max(lo, Math.min(hi, v));
+    const poly = points.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+    const area = `${x(0).toFixed(1)},${y(lo).toFixed(1)} ${poly} ${x(n - 1).toFixed(1)},${y(lo).toFixed(1)}`;
+    return html`<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Attendance per raid night">
+      ${grid.map(v => html`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="gt">${v}%</text>`)}
+      <polygon points="${area}" class="area"/>
+      ${n > 1 ? html`<line x1="${x(0)}" y1="${y(clamp(icpt))}" x2="${x(n - 1)}" y2="${y(clamp(icpt + slope * (n - 1)))}" class="trend"/>` : ""}
+      <polyline points="${poly}" class="ln"/>
+      ${points.map((p, i) => html`<circle cx="${x(i)}" cy="${y(p.v)}" r="4.5" class="pt ${pctClass(p.v)}"><title>${p.dow} ${dm(p.key)}: ${p.v}% (${p.a}/${p.t})</title></circle>
+        ${i % labelEvery === 0 ? html`<text x="${x(i)}" y="${H - 24}" text-anchor="middle" class="gt">${p.dow}</text><text x="${x(i)}" y="${H - 10}" text-anchor="middle" class="gt">${dm(p.key)}</text>` : ""}`)}
+    </svg>`;
+  }
+
+  function pageAttendance() {
+    const A = S().attendance;
+    if (!A) return empty("The Attendance tab could not be read.");
+    const idx = attIdx(state.nightFilter), total = A.rows.length;
+    const perNight = idx.map(i => {
+      const a = A.rows.reduce((n, r) => n + (r.cells[i] === "1" ? 1 : 0), 0);
+      return { i, key: A.events[i].key, dow: dowOf(A.events[i].key), a, t: total, v: pct(a, total) };
+    });
+    const best = perNight.slice().sort((a, b) => b.v - a.v)[0], worst = perNight.slice().sort((a, b) => a.v - b.v)[0];
+    const rows = A.rows.map(r => {
+      const a = idx.reduce((n, i) => n + (r.cells[i] === "1" ? 1 : 0), 0);
+      return { name: r.name, cells: r.cells, a, p: pct(a, idx.length) };
+    }).sort((a, b) => b.p - a.p || a.name.localeCompare(b.name));
+    const avg = rows.length && idx.length ? Math.round(rows.reduce((n, r) => n + r.p, 0) / rows.length) : null;
+    const rb = rosterByName();
+    const left = A.upcomingLeftOut || [];
+    return html`
+      <div class="grid kpis">
+        ${kpi("Guild average", avg === null ? "–" : avg + "%", "", avg === null ? "" : pctClass(avg))}
+        ${kpi("Raid nights", idx.length)}
+        ${kpi("Best night", best ? `${best.dow} ${dm(best.key)}` : "–", best ? best.v + "%" : "", "good")}
+        ${kpi("Lowest night", worst ? `${worst.dow} ${dm(worst.key)}` : "–", worst ? worst.v + "%" : "", "bad")}
+      </div>
+      <div class="toolbar panel">
+        <span class="small muted">Raid night</span>${toggle("nfilter", [["all", "All"], ["monday", "Mon"], ["wednesday", "Wed"]], state.nightFilter)}
+        <span class="small muted">Window: last 30 days, as in the Attendance tab</span>
+      </div>
+      <section class="panel"><header class="ph"><h2>Attendance per raid night</h2><div class="legend small"><span><i class="dot s-good"></i>attendance</span><span><i class="dot gold"></i>trend</span></div></header>${lineChart(perNight)}</section>
+      <section class="panel"><header class="ph"><h2>Attendance per raider</h2><span class="muted small">Late and bench count as attended; absent, tentative and no response do not.</span></header>
+        ${idx.length ? html`<div class="scroll heat"><table class="tbl heat-t"><thead><tr><th class="stick">Raider</th><th>%</th><th>Att.</th>
+          ${idx.map(i => html`<th class="hd">${dowOf(A.events[i].key)}<br>${dm(A.events[i].key)}</th>`)}</tr></thead>
+          <tbody>${rows.map(r => html`<tr><td class="stick">${nameSpan(r.name, (rb[r.name] || {}).class)}</td><td class="${pctClass(r.p)}-t"><b>${r.p}%</b></td><td class="small">${r.a}/${idx.length}</td>
+            ${idx.map(i => r.cells[i] === "1" ? html`<td class="hm y">✓</td>` : html`<td class="hm n">✗</td>`)}</tr>`)}</tbody></table></div>` : html`<p class="muted">No raid nights in this window.</p>`}
+        ${left.length ? html`<p class="muted small">The Attendance tab also lists ${left.length} upcoming night${left.length === 1 ? "" : "s"} (${left.map(dm).join(", ")}) and counts everybody who has not signed up yet as absent. The dashboard leaves them out, so its percentages can differ from the tab's.</p>` : ""}
+      </section>`;
+  }
+
+  // ───────────────────────── page: groups ─────────────────────────
+  function pageGroups() {
+    const n = S().nights[state.night];
+    const head = html`<div class="toolbar panel"><span class="small muted">Raid night</span>${toggle("night", NIGHTS, state.night)}${n ? html`<span class="small muted">${n.title} · ${fmtKeyLong(n.dateKey)}</span>` : ""}</div>`;
+    const g = n && n.groups;
+    if (!g || !g.bosses.length) return html`${head}${empty("No group lineup found. Add boss names on the Bosses tab of the Google Sheet and refresh it.")}`;
+    const bi = Math.min(state.boss, g.bosses.length - 1), boss = g.bosses[bi];
+    const summary = list => {
+      const c = { Tank: 0, Healer: 0, dps: 0, other: 0 };
+      list.forEach(p => { if (p.role === "Tank") c.Tank++; else if (p.role === "Healer") c.Healer++; else if (p.role === "Melee" || p.role === "Ranged") c.dps++; else c.other++; });
+      return `${c.Tank} tank, ${c.Healer} healer, ${c.dps} dps${c.other ? ", " + c.other + " other" : ""}`;
+    };
+    const chip = p => html`<div class="gchip"><span class="gi">${roleIcon(p.role)}</span>${nameSpan(p.name, p.class)}<span class="small muted">${p.class}${ROLES[p.role] ? "" : p.role ? " · " + p.role : ""}</span></div>`;
+    const assigned = [].concat(...[1, 2, 3, 4].map(i => boss.groups["g" + i]));
+    const counts = (list, r) => list.filter(p => p.role === r).length;
+    const classesIn = new Set(assigned.map(p => p.class).filter(Boolean));
+    const buffList = S().buffDefs.map(b => ({ buff: b.buff, cls: b.cls, ok: classesIn.has(b.cls) }));
+    const buffs = { covered: buffList.filter(b => b.ok).length, total: buffList.length, list: buffList };
+    return html`${head}
+      <div class="tabs">${g.bosses.map((b, i) => html`<button type="button" class="tab ${i === bi ? "on" : ""}" data-act="boss" data-v="${i}">${b.name}</button>`)}</div>
+      <div class="grid groups-grid">
+        ${GROUPS.map(([k, label]) => html`<section class="panel gcol ${k === "bench" ? "bench" : ""}">
+          <header class="ph"><h2>${label}</h2></header><div class="small muted">${boss.groups[k].length} players${k === "bench" ? "" : " · " + summary(boss.groups[k])}</div>
+          <div class="glist">${boss.groups[k].length ? boss.groups[k].map(chip) : html`<p class="muted small">empty</p>`}</div></section>`)}
+      </div>
+      <div class="grid three">
+        <section class="panel"><header class="ph"><h2>Without a group</h2><span class="badge ${boss.unassigned.length ? "warn" : "good"}">${boss.unassigned.length}</span></header>
+          <div class="glist">${boss.unassigned.length ? boss.unassigned.map(chip) : html`<p class="good-t small">Everyone has a group 🎉</p>`}</div>
+          ${boss.multiple.length ? html`<h3 class="bad-t">❌ In more than one group</h3><div class="glist">${boss.multiple.map(chip)}</div>` : ""}</section>
+        <section class="panel"><header class="ph"><h2>Composition</h2></header>
+          <table class="tbl"><thead><tr><th>Role</th><th>Groups 1–4</th><th>Bench</th></tr></thead><tbody>
+            ${ROLE_KEYS.map(r => html`<tr><td>${ROLES[r].icon} ${ROLES[r].label}</td><td>${counts(assigned, r)}</td><td>${counts(boss.groups.bench, r)}</td></tr>`)}
+            <tr><td><b>Total</b></td><td><b>${assigned.length}</b></td><td><b>${boss.groups.bench.length}</b></td></tr></tbody></table></section>
+        ${buffPanel(buffs, "Classes in groups 1–4 for this boss.")}
+      </div>
+      <p class="muted small">Group assignments are made in the Google Sheet; this page shows them as they are now.</p>`;
+  }
+
+  // ───────────────────────── page: logs ─────────────────────────
+  function killCell(c) {
+    if (!c || c.state === "none") return html`<span class="kc none">—</span>`;
+    const pulls = c.pulls != null ? ` · ${c.pulls} pull${c.pulls === 1 ? "" : "s"}` : "";
+    if (c.state === "killed") return html`<span class="kc killed">✅ ${c.date ? fmtKeyLong(c.date).replace(/^\w+, /, "") : "killed"}${pulls}</span>`;
+    return html`<span class="kc progress">⚔️ ${c.best}% left${pulls}</span>`;
+  }
+  function pageLogs() {
+    const P = S().logs.progress, R = S().logs.reports;
+    if (!P) return empty("The Boss progress tab could not be read (or is empty).");
+    const ti = Math.min(state.tier, P.tiers.length - 1), tier = P.tiers[ti];
+    const cells = tier.bosses.flatMap(b => DIFFS.map(([k]) => b[k]));
+    const pulls = cells.reduce((n, c) => n + (c.pulls || 0), 0);
+    const open = tier.bosses.map(b => ({ name: b.name, c: b.mythic })).filter(x => x.c.state === "progress").sort((a, b) => a.c.best - b.c.best)[0];
+    const mt = tier.tally.mythic, ht = tier.tally.heroic;
+    const wclLink = code => (/^[A-Za-z0-9]+$/.test(code) ? `https://www.warcraftlogs.com/reports/${code}` : "#");
+    const diffName = { 3: "Normal", 4: "Heroic", 5: "Mythic" };
+    const noteParts = P.note.split("·").map(x => x.trim()).filter(Boolean);
+    return html`
+      ${P.tiers.length > 1 ? html`<div class="tabs">${P.tiers.map((t, i) => html`<button type="button" class="tab ${i === ti ? "on" : ""}" data-act="tier" data-v="${i}">${t.name}</button>`)}</div>` : ""}
+      ${/⏳|not complete/i.test(P.note) ? html`<div class="banner warn">The Boss progress tab says its numbers are not complete yet: ${noteParts.slice(1).join(" · ").replace(/⏳\s*/g, "")}</div>` : ""}
+      <div class="grid kpis">
+        ${kpi("Mythic progress", `${mt[0]} / ${mt[1]}`, mt[1] ? pct(mt[0], mt[1]) + "%" : "", "good")}
+        ${kpi("Heroic progress", `${ht[0]} / ${ht[1]}`, tier.tally.normal ? `Normal ${tier.tally.normal[0]} / ${tier.tally.normal[1]}` : "")}
+        ${kpi("Best Mythic pull", open ? open.name : "–", open ? open.c.best + "% left" : "all Mythic bosses killed or not pulled")}
+        ${kpi("Pulls this tier", pulls, "all difficulties")}
+      </div>
+      <section class="panel"><header class="ph"><h2>${tier.name}</h2><span class="muted small">Killed: first kill · pulls &nbsp;|&nbsp; In progress: boss health left · pulls</span></header>
+        <div class="scroll"><table class="tbl"><thead><tr><th>#</th><th>Boss</th>${DIFFS.map(([, l]) => html`<th>${l}</th>`)}<th>Last pull</th></tr></thead><tbody>
+        ${tier.bosses.map((b, i) => html`<tr><td>${i + 1}</td><td><b>${b.name}</b></td>${DIFFS.map(([k]) => html`<td>${killCell(b[k])}</td>`)}<td class="small">${b.lastPull ? fmtKeyLong(b.lastPull) : "–"}</td></tr>`)}
+        </tbody></table></div></section>
+      <section class="panel"><header class="ph"><h2>Recent reports</h2><span class="muted small">newest first, all tiers</span></header>
+        ${R.length ? html`<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Difficulty</th><th>Duration</th><th>Pulls</th><th>Kills</th><th>Wipes</th><th>Report</th></tr></thead><tbody>
+          ${R.slice(0, 8).map(r => html`<tr><td>${fmtDateLong(r.startTime)}</td><td>${diffName[r.difficulty] || "–"}</td><td>${fmtDur(r.durationMs)}</td><td>${r.pulls}</td><td>${r.kills}</td><td>${r.wipes}</td>
+            <td><a href="${wclLink(r.code)}" target="_blank" rel="noopener noreferrer">open ↗</a></td></tr>`)}</tbody></table></div>` : html`<p class="muted">No reports in the WCL data tab.</p>`}</section>
+      <p class="muted small">Boss progress last refreshed in the sheet: ${noteParts[0] || "unknown"}.</p>`;
+  }
+
+  // ───────────────────────── shell / rendering ─────────────────────────
+  const PAGE_FN = { overview: pageOverview, calendar: pageCalendar, roster: pageRoster, attendance: pageAttendance, groups: pageGroups, logs: pageLogs };
+
+  function renderShell() {
+    const s = S();
+    const guild = CFG.guildName || "Raid dashboard";
+    const t = state.themeInfo || {};
+    const r = s.refreshed;
+    const stale = r && !state.demo && s.now - r.ms > 26 * 3600 * 1000;
+    document.title = `${guild} · Raid dashboard`;
+    document.getElementById("app").innerHTML = html`
+      <header class="hero"><div class="hero-in">
+        <div class="brand"><div class="logo">${guild.slice(0, 1)}</div><div><h1>${guild}</h1><div class="sub">Raid dashboard</div></div></div>
+        <div class="tier"><div class="tier-s">${t.season || ""}</div><div class="tier-n">${t.name || ""}</div><div class="tier-l">${t.location || ""}</div></div>
+        <div class="status">
+          ${r ? html`<span class="upd ${stale ? "stale" : ""}" title="When the sheet last refreshed its Monday / Wednesday / Attendance tabs">Sheet updated: ${r.label}</span>` : ""}
+          <button type="button" class="icon-btn" data-act="reload" title="Read the sheet again" aria-label="Read the sheet again">⟳</button>
+        </div></div></header>
+      <div class="shell">
+        <nav class="side" aria-label="Pages">${PAGES.map(([id, label, ic]) => html`<a href="#/${id}" class="${state.page === id ? "on" : ""}"><span>${ic}</span>${label}</a>`)}</nav>
+        <main id="view" tabindex="-1">
+          ${state.demo ? html`<div class="banner demo">Demo data: an anonymised copy of the sheet (fictional names). Fill in <code>sheetId</code> and <code>apiKey</code> in <code>config.js</code> to show your own sheet.</div>` : ""}
+          ${stale ? html`<div class="banner warn">The sheet was last refreshed on ${r.label}. If that is more than a day ago, check the hourly trigger of the sheet's script.</div>` : ""}
+          ${s.missingTabs.length ? html`<div class="banner warn">Tab${s.missingTabs.length === 1 ? "" : "s"} not found in the sheet: <b>${s.missingTabs.join(", ")}</b>. Pages that use ${s.missingTabs.length === 1 ? "it" : "them"} stay empty. Check the tab names in <code>config.js</code>.</div>` : ""}
+          ${s.warnings.length ? html`<div class="banner warn">Some data could not be read: ${s.warnings.join(" · ")}</div>` : ""}
+          <div id="page"></div></main>
+      </div>
+      <footer class="foot">Read-only view of the guild Google Sheet. Theme artwork: Visual in this file was generated with Microsoft Copilot.</footer>`.s;
+    renderPage();
+  }
+
+  function renderPage() {
+    const el = document.getElementById("page");
+    if (!el) return;
+    try { el.innerHTML = PAGE_FN[state.page]().s; }
+    catch (err) { console.error(err); el.innerHTML = html`<div class="panel empty">Something in this page could not be drawn (${err.message}).</div>`.s; }
+  }
+
+  function renderMessage(title, text, hints) {
+    document.getElementById("app").innerHTML = html`<div class="center"><div class="panel login">
+      <div class="logo big">⚔</div><h1>${title}</h1><p class="muted">${text}</p>
+      ${hints && hints.length ? html`<ul class="hints">${hints.map(h => html`<li>${h}</li>`)}</ul>` : ""}
+      <button class="primary" type="button" data-act="reload">Try again</button></div></div>`.s;
+  }
+
+  // ───────────────────────── loading ─────────────────────────
+  function explain(err) {
+    const g = err.googleMessage || "";
+    if (err.code === "network") return ["Could not reach Google", "The browser could not make the request.", ["Check your internet connection.", "An ad blocker or privacy extension can block requests to sheets.googleapis.com."]];
+    if (err.status === 403 && /referer|referrer/i.test(g)) return ["The API key refuses this website", g, ["In Google Cloud → Credentials → your key → Application restrictions → HTTP referrers, add this site's address, e.g. https://YOUR-USER.github.io/*"]];
+    if (err.status === 403 && /not been used|disabled|SERVICE_DISABLED/i.test(g + err.googleStatus)) return ["Google Sheets API is switched off", g, ["Open Google Cloud → APIs & Services → Library → Google Sheets API → Enable (in the same project as the key)."]];
+    if (err.status === 403) return ["The sheet is not readable", g || "Google refused access.", ["Share the spreadsheet: Share → General access → Anyone with the link → Viewer.", "Check that the API key may use the Google Sheets API (API restrictions)."]];
+    if (err.status === 404) return ["Spreadsheet not found", g || "Google could not find that spreadsheet.", ["Check sheetId in config.js: it is the long text between /d/ and /edit in the sheet's address."]];
+    if (err.status === 400 && /API key/i.test(g)) return ["The API key is not valid", g, ["Check apiKey in config.js (copy it again from Google Cloud → Credentials)."]];
+    if (err.status === 429) return ["Too many requests", "Google asks to slow down.", ["Wait a minute and press Try again."]];
+    return ["Could not read the sheet", g || err.message || "Unknown error.", ["Check sheetId and apiKey in config.js."]];
+  }
+
+  async function loadModel() {
+    if (state.demo) {
+      const res = await fetch("data/demo.json", { cache: "no-store" });
+      if (!res.ok) throw Object.assign(new Error("The demo data file is missing."), { code: "demo" });
+      const bundle = await res.json();
+      state.demoNow = Date.parse(bundle.now);
+      return M.build(bundle.tabs, { now: state.demoNow, tz: CFG.timezone, countUpcomingNights: CFG.countUpcomingNights });
+    }
+    const { tabs, missing } = await window.RaidSheet.fetchTabs(CFG);
+    return M.build(tabs, { now: Date.now(), tz: CFG.timezone, missingTabs: missing, countUpcomingNights: CFG.countUpcomingNights });
+  }
+
+  async function load() {
+    try {
+      state.model = await loadModel();
+      route();
+    } catch (err) {
+      console.error(err);
+      if (state.model) return; // a failed background reload must not wipe a dashboard that is already showing
+      const [title, text, hints] = err.code === "demo" ? ["No data", err.message, []] : explain(err);
+      renderMessage(title, text, hints);
+    }
+  }
+
+  function route() {
+    const id = (location.hash.match(/^#\/(\w+)/) || [])[1];
+    state.page = PAGE_FN[id] ? id : "overview";
+    if (state.model) renderShell();
+  }
+
+  // ───────────────────────── events ─────────────────────────
+  document.addEventListener("click", e => {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const v = el.dataset.v;
+    switch (el.dataset.act) {
+      case "night": state.night = v; state.boss = 0; break;
+      case "boss": state.boss = +v; break;
+      case "tier": state.tier = +v; break;
+      case "nfilter": state.nightFilter = v; break;
+      case "rrole": state.rosterRole = v; break;
+      case "sort": state.rosterSort = { key: v, dir: state.rosterSort.key === v ? -state.rosterSort.dir : 1 }; break;
+      case "reload": state.model = null; load(); return;
+      default: return;
+    }
+    renderPage();
+  });
+  document.addEventListener("input", e => {
+    if (e.target.id !== "roster-search") return;
+    state.rosterSearch = e.target.value;
+    const t = document.getElementById("roster-table");
+    if (t) t.innerHTML = rosterTable().s;
+  });
+  window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+
+  // ───────────────────────── start ─────────────────────────
+  async function start() {
+    const link = document.getElementById("theme-css");
+    if (link) link.href = `themes/${encodeURIComponent(CFG.theme)}/theme.css`;
+    try {
+      const r = await fetch(`themes/${encodeURIComponent(CFG.theme)}/theme.json`);
+      if (r.ok) state.themeInfo = await r.json();
+    } catch (e) { /* theme.json is optional */ }
+    await load();
+    if (CFG.refreshMinutes > 0) {
+      setInterval(() => {
+        if (!document.hidden && state.model) load();
+      }, CFG.refreshMinutes * 60000);
+    }
+  }
+  start();
+})();

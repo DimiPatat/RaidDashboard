@@ -1,0 +1,21 @@
+/* Theme: The Venomous Abyss (Midnight Season 2). Colours + artwork only; layout lives in css/base.css.
+   To make a new theme: copy this folder, replace header.jpg / background.jpg, adjust the variables,
+   edit theme.json and point config.js at the new folder name. */
+:root {
+  --accent: #3ddc84;          /* venom green */
+  --accent-2: #d4af37;        /* Amani gold */
+  --text: #e8f1ea;
+  --muted: #93a79a;
+  --panel: rgba(7, 18, 12, .84);
+  --panel-2: rgba(14, 32, 22, .9);
+  --border: rgba(212, 175, 55, .35);
+  --good: #2fb866;
+  --warn: #e0a82e;
+  --bad: #d9534f;
+  --hero-tint: rgba(2, 10, 6, .35);
+}
+
+/* Artwork. url() is resolved relative to THIS file, so the images are set on real properties here
+   (not through custom properties, which would resolve relative to base.css). */
+body { background-image: url("background.jpg"); }
+.hero { background-image: linear-gradient(var(--hero-tint), rgba(3, 9, 6, .55)), url("header.jpg"); }
