@@ -185,3 +185,17 @@ button.primary:hover { filter: brightness(1.1); }
 .kc.progress { color: var(--warn); background: rgba(224,168,46,.12); border-color: rgba(224,168,46,.4); }
 .kc.none { color: var(--muted); }
 .hints { text-align: left; margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
+
+/* clickable role tiles on the Overview: click = show who signed up in that role */
+button.tile { font: inherit; color: inherit; cursor: pointer; width: 100%; appearance: none; transition: background .15s, border-color .15s; }
+.tile > span { display: block; }
+button.tile:hover { border-color: var(--accent); background: rgba(61,220,132,.08); }
+button.tile.on { border-color: var(--accent); background: rgba(61,220,132,.16); box-shadow: inset 0 -2px 0 var(--accent); }
+.tiles-hint { margin: 0 0 8px; }
+.rolelist { background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+.rolelist h3 { margin: 0 0 8px; }
+.rolelist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rolelist li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,.04); }
+.rolelist li > span:last-child { text-align: right; }
+@media (max-width: 600px) { .rolelist li { grid-template-columns: 1fr auto; } .rolelist li > span:last-child { grid-column: 1 / -1; text-align: left; } }
+@media (prefers-reduced-motion: reduce) { button.tile { transition: none; } }

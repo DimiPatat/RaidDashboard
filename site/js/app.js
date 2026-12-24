@@ -40,6 +40,7 @@
   const state = {
     model: null, demo: DEMO, demoNow: null,
     page: "overview", night: "monday", boss: 0, tier: 0,
+    openRole: { monday: null, wednesday: null }, // which role tile is expanded on each night card of the Overview
     nightFilter: "all",
     rosterRole: "all", rosterSearch: "", rosterSort: { key: "name", dir: 1 },
     themeInfo: null,
@@ -101,7 +102,6 @@
     });
     return out;
   }
-  const guildAvg = stats => { const k = Object.keys(stats); return k.length && stats[k[0]].all.t ? Math.round(k.reduce((n, x) => n + stats[x].all.p, 0) / k.length) : null; };
 
   // ───────────────────────── shared UI pieces ─────────────────────────
   function toggle(action, options, current) {
@@ -111,10 +111,10 @@
   const kpi = (label, value, sub, cls = "") => html`<div class="kpi panel"><div class="kpi-l">${label}</div><div class="kpi-v ${cls}">${value}</div>${sub ? html`<div class="kpi-s">${sub}</div>` : ""}</div>`;
   const empty = msg => html`<div class="panel empty">${msg}</div>`;
 
-  function buffPanel(buffs, subtitle) {
+  function buffPanel(buffs, subtitle, title) {
     if (!buffs || !buffs.list.length) return empty("No buff data in the sheet.");
     return html`<section class="panel">
-      <header class="ph"><h2>Raid buffs</h2><span class="badge ${buffs.covered === buffs.total ? "good" : "warn"}">${buffs.covered} / ${buffs.total} covered</span></header>
+      <header class="ph"><h2>${title || "Raid buffs"}</h2><span class="badge ${buffs.covered === buffs.total ? "good" : "warn"}">${buffs.covered} / ${buffs.total} covered</span></header>
       ${subtitle ? html`<p class="muted small">${subtitle}</p>` : ""}
       <div class="buffs">${buffs.list.map(b => html`<div class="buff ${b.ok ? "ok" : "no"}">
         <span class="buff-n">${b.buff}</span><span class="buff-c" style="color:${classColor(b.cls)}">${b.cls}</span><span class="buff-i">${b.ok ? "✅" : "❌"}</span></div>`)}</div>
@@ -122,13 +122,30 @@
   }
 
   // ───────────────────────── page: overview ─────────────────────────
+  // One card per raid night. The four role tiles are buttons: a click opens the list of raiders who signed up in that role.
   function nightCard(key) {
     const n = S().nights[key];
     const label = key === "monday" ? "Monday" : "Wednesday";
     if (!n) return html`<section class="panel night"><header class="ph"><h2>${label}</h2></header><p class="muted">No event found in the ${label} tab.</p></section>`;
     const total = n.rosterSize || 1, c = n.counts;
-    const roleTiles = ROLE_KEYS.map(r => html`<div class="tile"><div class="tile-i">${ROLES[r].icon}</div><div class="tile-l">${ROLES[r].label}</div><div class="tile-v">${n.roleCounts[r] || 0}</div></div>`);
-    const extra = [n.roleCounts.Late ? `${n.roleCounts.Late} late` : "", n.roleCounts.Bench ? `${n.roleCounts.Bench} bench` : ""].filter(Boolean).join(" · ");
+    const open = state.openRole[key];
+    const roleTiles = ROLE_KEYS.map(r => html`<button type="button" class="tile ${open === r ? "on" : ""}" data-act="role" data-v="${key}:${r}" aria-expanded="${String(open === r)}" title="Show who signed up as ${ROLES[r].label.toLowerCase()}">
+      <span class="tile-i">${ROLES[r].icon}</span><span class="tile-l">${ROLES[r].label}</span><span class="tile-v">${n.roleCounts[r] || 0}</span></button>`);
+    const hint = [n.roleCounts.Late ? `${n.roleCounts.Late} late` : "", n.roleCounts.Bench ? `${n.roleCounts.Bench} bench` : "", "click a role to see who signed up"].filter(Boolean).join(" · ");
+
+    let rolePanel = "";
+    if (open) {
+      const rb = rosterByName();
+      const who = n.signedUp.filter(s => s.role === open);
+      rolePanel = html`<div class="rolelist" role="region" aria-label="${ROLES[open].label} signed up for ${n.title}">
+        <h3>${ROLES[open].icon} ${ROLES[open].label} (${who.length})</h3>
+        ${who.length ? html`<ul>${who.map(s => {
+          const cls = (rb[s.name] || {}).class || "";
+          return html`<li>${nameSpan(s.name, cls)}<span class="small muted">${cls}</span><span class="small muted">${s.at ? "signed up " + fmtShort(s.at) : ""}</span></li>`;
+        })}</ul>` : html`<p class="muted small">Nobody has signed up for this role yet.</p>`}
+      </div>`;
+    }
+
     return html`<section class="panel night">
       <header class="ph">
         <div><h2>${n.title || label}</h2><div class="muted">${fmtKeyLong(n.dateKey)}</div></div>
@@ -144,12 +161,21 @@
         <span class="muted">of ${n.rosterSize} raiders</span>
       </div>
       <div class="tiles">${roleTiles}</div>
-      ${extra ? html`<p class="muted small">${extra}</p>` : ""}
+      <p class="muted small tiles-hint">${hint}</p>
+      ${rolePanel}
       <div class="missing">
         <h3>❌ Not signed up (${n.missing.length})</h3>
         ${n.missing.length ? html`<div class="chips">${n.missing.map(nm => html`<span class="chip">${nameSpan(nm, (rosterByName()[nm] || {}).class)}</span>`)}</div>` : html`<p class="good-t">Everyone has responded 🎉</p>`}
       </div>
     </section>`;
+  }
+
+  // Raid buffs of one night, worked out by the sheet from who signed up for that night
+  function nightBuffs(key) {
+    const n = S().nights[key];
+    const label = key === "monday" ? "Monday" : "Wednesday";
+    if (!n) return html`<section class="panel"><header class="ph"><h2>Raid buffs · ${label}</h2></header><p class="muted">No event found in the ${label} tab.</p></section>`;
+    return buffPanel(n.buffs, `Based on who has signed up for ${n.title} (${fmtKeyLong(n.dateKey)}): Tank / Healer / Melee / Ranged only.`, `Raid buffs · ${label}`);
   }
 
   function raidDays() {
@@ -175,22 +201,9 @@
   }
 
   function pageOverview() {
-    const s = S(), stats = attendanceStats(), avg = guildAvg(stats), n = s.nights[state.night];
     return html`
       <div class="grid two">${nightCard("monday")}${nightCard("wednesday")}</div>
-      <div class="grid kpis">
-        ${kpi("Roster", `${s.roster.length} raiders`)}
-        ${kpi("Raid nights (last 30 days)", attIdx("all").length)}
-        ${kpi("Guild attendance", avg === null ? "–" : avg + "%", "", avg === null ? "" : pctClass(avg))}
-        ${kpi("Next break", nextBreakText() || "none planned")}
-      </div>
-      <div class="grid two">
-        <div>
-          <div class="row-between"><h3 class="h-inline">Buff coverage for</h3>${toggle("night", NIGHTS, state.night)}</div>
-          ${buffPanel(n && n.buffs, n ? `Based on who has signed up for ${n.title} (${fmtKeyLong(n.dateKey)}): Tank / Healer / Melee / Ranged only.` : "")}
-        </div>
-        ${upcomingPanel(6)}
-      </div>`;
+      <div class="grid two">${nightBuffs("monday")}${nightBuffs("wednesday")}</div>`;
   }
 
   // ───────────────────────── page: calendar ─────────────────────────
@@ -208,7 +221,6 @@
     });
     return list.filter(b => b.to >= todayKey());
   }
-  const nextBreakText = () => { const b = breaks()[0]; return b ? (b.from === b.to ? dm(b.from) : `${dm(b.from)} – ${dm(b.to)}`) : ""; };
 
   function pageCalendar() {
     const cal = S().calendar, bs = breaks();
@@ -535,17 +547,29 @@
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const v = el.dataset.v;
+    let refocus = null;
     switch (el.dataset.act) {
       case "night": state.night = v; state.boss = 0; break;
       case "boss": state.boss = +v; break;
       case "tier": state.tier = +v; break;
       case "nfilter": state.nightFilter = v; break;
       case "rrole": state.rosterRole = v; break;
+      case "role": {
+        const [night, role] = String(v).split(":");
+        if (!(night in state.openRole) || !ROLES[role]) return;
+        state.openRole[night] = state.openRole[night] === role ? null : role; // click again to close
+        refocus = v;
+        break;
+      }
       case "sort": state.rosterSort = { key: v, dir: state.rosterSort.key === v ? -state.rosterSort.dir : 1 }; break;
       case "reload": state.model = null; load(); return;
       default: return;
     }
     renderPage();
+    if (refocus) { // the page was redrawn: give the keyboard focus back to the tile that was used
+      const b = document.querySelector(`[data-act="role"][data-v="${refocus}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
   });
   document.addEventListener("input", e => {
     if (e.target.id !== "roster-search") return;
@@ -565,9 +589,7 @@
     } catch (e) { /* theme.json is optional */ }
     await load();
     if (CFG.refreshMinutes > 0) {
-      setInterval(() => {
-        if (!document.hidden && state.model) load();
-      }, CFG.refreshMinutes * 60000);
+      setInterval(() => { if (!document.hidden && state.model) load(); }, CFG.refreshMinutes * 60000);
     }
   }
   start();
