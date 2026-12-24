@@ -199,3 +199,12 @@ button.tile.on { border-color: var(--accent); background: rgba(61,220,132,.16); 
 .rolelist li > span:last-child { text-align: right; }
 @media (max-width: 600px) { .rolelist li { grid-template-columns: 1fr auto; } .rolelist li > span:last-child { grid-column: 1 / -1; text-align: left; } }
 @media (prefers-reduced-motion: reduce) { button.tile { transition: none; } }
+
+/* Raider.IO column on the Roster */
+.rio-td { width: 1%; text-align: center; }
+a.rio, .rio.off { display: inline-flex; vertical-align: middle; border-radius: 6px; line-height: 0; }
+a.rio img, .rio.off img { display: block; }
+a.rio { transition: transform .12s, box-shadow .12s; }
+a.rio:hover, a.rio:focus-visible { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--accent); }
+.rio.off { opacity: .4; cursor: default; }
+@media (prefers-reduced-motion: reduce) { a.rio { transition: none; } }
