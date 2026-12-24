@@ -13,7 +13,15 @@
   const C = window.DASHBOARD_CONFIG || {};
   const CFG = Object.assign(
     { sheetId: "", apiKey: "", apiBase: "", theme: "venomous-abyss", refreshMinutes: 10, guildName: "", timezone: "Europe/Brussels", countUpcomingNights: false, demo: false },
-    C, { tabs: Object.assign({}, DEFAULT_TABS, C.tabs || {}) }
+    C, {
+      tabs: Object.assign({}, DEFAULT_TABS, C.tabs || {}),
+      // Raider.IO links: region + realm of the characters (same values as WCL_REGION / WCL_SERVER_SLUG in the sheet's script).
+      // `characters` = list of "Name-Realm" (the exact in-game name with accents, the realm in CamelCase or as slug). A roster character found in
+      // this list (accents and capitals ignored) is linked with its exact name and its own realm; anything else uses `realm`.
+      // `aliases` = roster spelling → name in the list, for names that are spelled differently in the Roster tab.
+      // `realms` = optional exceptions per character name, e.g. { "Awaki": "tarren-mill" } (wins over the list)
+      raiderIo: Object.assign({ region: "eu", realm: "silvermoon", realms: {}, characters: [], aliases: {} }, C.raiderIo || {}),
+    }
   );
   const M = window.RaidModel;
   const params = new URLSearchParams(location.search);
@@ -101,6 +109,53 @@
       out[r.name] = { mon: calc("monday"), wed: calc("wednesday"), all: calc("all") };
     });
     return out;
+  }
+
+  // ───────────────────────── Raider.IO link ─────────────────────────
+  // https://raider.io/characters/<region>/<realm-slug>/<character name>. Region and realm come from config (default eu / silvermoon),
+  // the name from the Roster tab. Only encoded parts are put behind a fixed https://raider.io/ prefix, so nothing from the sheet can change the target.
+  const fold = t => String(t || "").trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/ø/gi, "o").replace(/æ/gi, "ae").replace(/ß/g, "ss").replace(/[łŁ]/g, "l").replace(/[đĐð]/g, "d").toLowerCase();
+  // "TarrenMill" / "Tarren Mill" / "tarren-mill" → tarren-mill, "Aman'thul" → amanthul, "Blade'sEdge" → blades-edge (Raider.IO's realm addresses)
+  const realmSlug = t => String(t || "").replace(/['’`]/g, "").replace(/([a-z])([A-Z])/g, "$1-$2").trim().replace(/\s+/g, "-").toLowerCase();
+
+  // built once: folded name → { name (exact, with accents), realm (slug or "") } from raiderIo.characters ("Name-Realm"; names never contain a hyphen)
+  let rioIndex = null;
+  function rioChars() {
+    if (rioIndex) return rioIndex;
+    rioIndex = new Map();
+    (CFG.raiderIo.characters || []).forEach(entry => {
+      const text = String(entry || "").trim();
+      if (!text) return;
+      const cut = text.indexOf("-");
+      const name = (cut < 0 ? text : text.slice(0, cut)).trim();
+      const realm = cut < 0 ? "" : realmSlug(text.slice(cut + 1));
+      if (name && !rioIndex.has(fold(name))) rioIndex.set(fold(name), { name, realm });
+    });
+    return rioIndex;
+  }
+
+  function raiderIoUrl(charName) {
+    const typed = String(charName || "").trim();
+    if (!typed) return null;
+    const r = CFG.raiderIo;
+    const index = rioChars();
+    const aliasKey = Object.keys(r.aliases || {}).find(k => fold(k) === fold(typed));
+    const entry = index.get(aliasKey ? fold(r.aliases[aliasKey]) : fold(typed));
+    const name = entry ? entry.name : typed;
+    const region = /^(us|eu|kr|tw|cn)$/i.test(String(r.region).trim()) ? String(r.region).trim().toLowerCase() : "eu";
+    const own = Object.keys(r.realms || {}).find(k => fold(k) === fold(typed) || fold(k) === fold(name));
+    const realm = realmSlug(own ? r.realms[own] : (entry && entry.realm) || r.realm);
+    if (!realm) return null;
+    return `https://raider.io/characters/${region}/${encodeURIComponent(realm)}/${encodeURIComponent(name)}`;
+  }
+  function raiderIoCell(charName) {
+    const url = raiderIoUrl(charName);
+    if (!url) return html`<span class="muted">–</span>`;
+    const icon = html`<img src="img/raiderio.svg" alt="" width="26" height="26">`;
+    // the demo data has fictional characters: do not link them to real people's profiles
+    if (state.demo) return html`<span class="rio off" title="Demo data: no link">${icon}</span>`;
+    return html`<a class="rio" href="${url}" target="_blank" rel="noopener noreferrer" title="Raider.IO profile of ${charName}" aria-label="Raider.IO profile of ${charName} (opens in a new tab)">${icon}</a>`;
   }
 
   // ───────────────────────── shared UI pieces ─────────────────────────
@@ -269,16 +324,17 @@
     const th = (k, label) => html`<th class="sortable" data-act="sort" data-v="${k}">${label}${state.rosterSort.key === k ? (state.rosterSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
     const cell = x => (x.t ? html`<td class="${pctClass(x.p)}-t">${x.p}%</td>` : html`<td class="muted">–</td>`);
     return html`<div class="scroll"><table class="tbl">
-      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}${th("class", "Class")}${th("role", "Role")}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
+      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Role")}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
       <tbody>${rows.length ? rows.map(r => html`<tr>
         <td>${nameSpan(r.name, r.class)}</td>
         <td class="small">${r.charName || "–"}</td>
+        <td class="rio-td">${raiderIoCell(r.charName)}</td>
         <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
         <td>${roleIcon(r.role)} <span class="small muted">${r.role}</span></td>
         ${cell(r.st.mon)}${cell(r.st.wed)}
         <td>${r.st.all.t ? html`<span class="pill ${pctClass(r.st.all.p)}">${r.st.all.p}%</span>` : html`<span class="muted">–</span>`}</td>
         <td class="small">${r.lastSignup ? fmtShort(r.lastSignup) : "–"}</td>
-        <td class="small">${r.trial ? html`<span class="badge warn">trial</span>` : ""}${r.joined ? html` <span class="muted">since ${dm(r.joined)}</span>` : ""}</td></tr>`) : html`<tr><td colspan="9" class="muted">No raiders match.</td></tr>`}</tbody></table></div>
+        <td class="small">${r.trial ? html`<span class="badge warn">trial</span>` : ""}${r.joined ? html` <span class="muted">since ${dm(r.joined)}</span>` : ""}</td></tr>`) : html`<tr><td colspan="10" class="muted">No raiders match.</td></tr>`}</tbody></table></div>
       <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.</p>`;
   }
   function pageRoster() {
