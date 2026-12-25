@@ -173,12 +173,12 @@
   const kpi = (label, value, sub, cls = "") => html`<div class="kpi panel"><div class="kpi-l">${label}</div><div class="kpi-v ${cls}">${value}</div>${sub ? html`<div class="kpi-s">${sub}</div>` : ""}</div>`;
   const empty = msg => html`<div class="panel empty">${msg}</div>`;
 
-  function buffPanel(buffs, subtitle, title) {
+  function buffPanel(buffs, subtitle, title, compact) {
     if (!buffs || !buffs.list.length) return empty("No buff data in the sheet.");
     return html`<section class="panel">
       <header class="ph"><h2>${title || "Raid buffs"}</h2><span class="badge ${buffs.covered === buffs.total ? "good" : "warn"}">${buffs.covered} / ${buffs.total} covered</span></header>
       ${subtitle ? html`<p class="muted small">${subtitle}</p>` : ""}
-      <div class="buffs">${buffs.list.map(b => html`<div class="buff ${b.ok ? "ok" : "no"}">
+      <div class="buffs">${buffs.list.map(b => html`<div class="buff ${b.ok ? "ok" : "no"} ${compact ? "compact" : ""}">
         <span class="buff-n">${b.buff}</span><span class="buff-c" style="color:${classColor(b.cls)}">${b.cls}</span><span class="buff-i">${b.ok ? "✅" : "❌"}</span></div>`)}</div>
     </section>`;
   }
@@ -366,7 +366,7 @@
         ? html`<td><button type="button" class="altchips" data-act="alts" data-v="${r.name}" aria-expanded="${String(open)}" aria-label="${altsLabel(open, n, r.name)}">${r.alts.slice(0, MAX_CHIPS).map(altChip)}${n > MAX_CHIPS ? html`<span class="achip more">+${n - MAX_CHIPS}</span>` : ""}</button></td>`
         : html`<td class="muted">–</td>`;
       return html`<tr class="${open ? "open" : ""}">
-        <td class="name-td">${withAlts ? chev : ""}<span class="pname">${r.name}</span></td>
+        <td class="name-td"><div class="nm">${withAlts ? chev : ""}<span class="pname">${r.name}</span></div></td>
         <td class="small">${r.charName ? html`<span class="mainchar" style="color:${classColor(r.class)}">${r.charName}</span>` : "–"}</td>
         <td class="rio-td">${raiderIoCell(r.charName)}</td>
         <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
@@ -382,22 +382,6 @@
       <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Main Char Role")}${withAlts ? th("alts", "Alts") : ""}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
       <tbody>${body}</tbody></table></div>
       <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.${withAlts ? " Alts come from the Alts tab; click a row's alts to see them." : ""}</p>`;
-  }
-
-  // mains and alts per role (characters, not people)
-  function altCoverage() {
-    const roster = S().roster, alts = allAlts();
-    const rows = ROLE_KEYS.map(role => ({ role, mains: roster.filter(x => x.role === role).length, alts: alts.filter(a => a.role === role).length }));
-    const max = Math.max(1, ...rows.map(c => c.mains + c.alts));
-    const noRole = alts.filter(a => !a.role).length;
-    return html`<section class="panel">
-      <header class="ph"><h2>Role coverage incl. alts</h2></header>
-      <div class="cov">${rows.map(c => html`<div class="cov-r">
-        <div class="cov-h"><span>${ROLES[c.role].icon} ${ROLES[c.role].label}</span><span class="small muted">${c.mains} mains + ${c.alts} alts</span></div>
-        <div class="stack" role="img" aria-label="${c.mains} mains and ${c.alts} alts"><i class="m" style="width:${(c.mains / max) * 100}%"></i><i class="a" style="width:${(c.alts / max) * 100}%"></i></div></div>`)}</div>
-      <div class="legend small"><span><i class="dot s-good"></i>Mains (${roster.length})</span><span><i class="dot gold"></i>Alts (${alts.length})</span></div>
-      ${noRole ? html`<p class="muted small">${noRole} alt${noRole === 1 ? " has" : "s have"} no role in the Alts tab and ${noRole === 1 ? "is" : "are"} not counted here.</p>` : ""}
-    </section>`;
   }
 
   function pageRoster() {
@@ -429,7 +413,12 @@
         ${ROLE_KEYS.map(r => kpi(ROLES[r].icon + " " + ROLES[r].label, countMains(r)))}
         ${kpi("Buffs (roster)", defs.length ? `${buffsOk} / ${defs.length}` : "–", "", defs.length ? (buffsOk === defs.length ? "good" : "warn") : "")}
       </div>
-      <div class="grid roster-grid ${withAlts ? "wide" : ""}">
+      <section class="panel">
+        <header class="ph"><h2>Class distribution</h2>${withAlts ? html`<span class="muted small">${wideMode() ? "mains + alts" : "mains"}</span>` : ""}</header>
+        <div class="dist wide">${dist.map(([cls, n]) => html`<div class="dist-r"><span style="color:${classColor(cls)}">${cls}</span>
+          <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
+      </section>
+      <div class="grid roster-grid">
         <section class="panel">
           <div class="toolbar">
             <input id="roster-search" type="search" placeholder="${withAlts ? "Search raider, character or alt…" : "Search raider, character, class…"}" value="${state.rosterSearch}" aria-label="Search roster">
@@ -439,18 +428,10 @@
           </div>
           <div id="roster-table">${rosterTable()}</div>
         </section>
-        <div class="stackcol ${withAlts ? "pair" : ""}">
-          ${withAlts ? altCoverage() : ""}
-          <section class="panel">
-            <header class="ph"><h2>Class distribution</h2>${withAlts ? html`<span class="muted small">${wideMode() ? "mains + alts" : "mains"}</span>` : ""}</header>
-            <div class="dist">${dist.map(([cls, n]) => html`<div class="dist-r"><span style="color:${classColor(cls)}">${cls}</span>
-              <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
-          </section>
+        <div class="stackcol">
+          ${buffPanel(mainBuffs, `Classes of the ${roster.length} main characters (the whole roster, signed up or not).`, "Raid buffs · Main characters", true)}
+          ${withAlts ? buffPanel(altBuffs, `Classes of the ${A.total} alt${A.total === 1 ? "" : "s"} in the Alts tab.`, "Raid buffs · Alts", true) : ""}
         </div>
-      </div>
-      <div class="grid two">
-        ${buffPanel(mainBuffs, `Classes among the ${roster.length} main characters in the Roster tab (everyone on the roster, whether or not they signed up).`, "Raid buffs · Main characters")}
-        ${withAlts ? buffPanel(altBuffs, `Classes among the ${A.total} alt${A.total === 1 ? "" : "s"} in the Alts tab.`, "Raid buffs · Alts") : ""}
       </div>`;
   }
 
