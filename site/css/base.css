@@ -49,9 +49,11 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 14px; outline: 
 .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid.kpis6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.grid.kpisN { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 .grid.cal-grid { grid-template-columns: minmax(0, 1fr) 300px; }
 .grid.roster-grid { grid-template-columns: minmax(0, 1fr) 290px; align-items: start; }
 .grid.groups-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; }
+.stackcol { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .h-inline { margin: 0; }
 .kpi { padding: 12px 14px; } .kpi-l { color: var(--muted); font-size: 12px; } .kpi-v { font: 600 24px Georgia, serif; margin-top: 2px; } .kpi-s { color: var(--muted); font-size: 12px; }
@@ -208,3 +210,35 @@ a.rio { transition: transform .12s, box-shadow .12s; }
 a.rio:hover, a.rio:focus-visible { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--accent); }
 .rio.off { opacity: .4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { a.rio { transition: none; } }
+
+/* Alts on the Roster: chips in the table, an expandable row with one card per alt, role coverage, filter controls */
+.name-td { white-space: nowrap; }
+.chev, .chev-gap { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: middle; }
+button.chev { position: relative; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 4px; }
+button.chev::before { content: ""; position: absolute; left: 5px; top: 4px; width: 6px; height: 6px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); transition: transform .12s; }
+button.chev.open::before { transform: rotate(45deg); top: 3px; }
+button.chev:hover { background: rgba(255,255,255,.1); }
+button.altchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 2px; margin: -2px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; max-width: 270px; }
+button.altchips:hover { border-color: var(--border); background: rgba(255,255,255,.05); }
+.achip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); font-size: 12px; white-space: nowrap; }
+.achip.hit { border-color: var(--accent-2); background: rgba(212,175,55,.18); }
+.achip.more { padding: 1px 8px; border-color: var(--accent-2); color: var(--accent-2); }
+.adot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+tr.open > td { background: rgba(61,220,132,.06); }
+tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255,.07); white-space: normal; background: rgba(61,220,132,.06); }
+.altpanel { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px 12px; background: rgba(0,0,0,.35); }
+.altpanel h3 { margin: 4px 0 8px; }
+.altcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.altcard { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,.04); display: grid; gap: 3px; align-content: start; }
+.altcard-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.chk input { accent-color: var(--accent); width: 16px; height: 16px; }
+.cov { display: grid; gap: 10px; }
+.cov-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 3px; }
+.stack { display: flex; height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
+.stack i { display: block; height: 100%; } .stack .m { background: var(--good); } .stack .a { background: var(--accent-2); }
+@media (prefers-reduced-motion: reduce) { button.chev::before { transition: none; } }
+/* with alts the table needs the full width (11 columns); the two side panels then sit side by side below it */
+.grid.roster-grid.wide { grid-template-columns: minmax(0, 1fr); }
+.stackcol.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 960px) { .stackcol.pair { grid-template-columns: 1fr; } }
