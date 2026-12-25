@@ -18,6 +18,10 @@
   const CLASSES = ["Death Knight", "Demon Hunter", "Druid", "Evoker", "Hunter", "Mage", "Monk", "Paladin", "Priest", "Rogue", "Shaman", "Warlock", "Warrior"];
   const ROLE_KEYS = ["Tank", "Healer", "Melee", "Ranged"];
   const NIGHT_BY_ABBR = { mon: "monday", wed: "wednesday" };
+  const DEFAULT_TAB_NAMES = {
+    monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts",
+  };
 
   // ───────────────────────── small helpers ─────────────────────────
   const str = v => (v == null ? "" : String(v).trim());
@@ -26,6 +30,9 @@
   const isNum = v => typeof v === "number" && Number.isFinite(v);
   const isBool = v => typeof v === "boolean" || v === "TRUE" || v === "FALSE";
   const truthy = v => v === true || v === "TRUE";
+  // names compared without accents / capitals / stray spaces ("Mikkøl" = "mikkol")
+  const foldName = t => String(t == null ? "" : t).trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/ø/gi, "o").replace(/æ/gi, "ae").replace(/ß/g, "ss").replace(/ł/gi, "l").replace(/[đð]/gi, "d").toLowerCase();
 
   // ───────────────────────── dates and time zones ─────────────────────────
   // Spreadsheet serial (days since 1899-12-30) → wall-clock parts, exactly as written in the sheet.
@@ -273,13 +280,49 @@
         trial: /trial/i.test(str(row[5])),
         joined: dateCellKey(row[6]),
         lastSignup: null,
+        alts: [],
       });
     });
     return out;
   }
 
+  // ───────────────────────── Alts tab ─────────────────────────
+  // One row per alt: Raider (= the Raider name in column A of the Roster tab) | Character | Realm | Class | Spec | Role | Note.
+  // Columns are found by their header, so a different order still works; without a header the order above is assumed.
+  function parseAlts(rows) {
+    const out = { found: false, list: [], ignored: 0 };
+    if (!rows || !rows.length) return out;
+    out.found = true;
+    const labels = {
+      raider: ["raider", "owner", "player"], name: ["character", "name", "alt"], realm: ["realm", "server"],
+      class: ["class"], spec: ["spec", "specialisation", "specialization"], role: ["role"], note: ["note", "notes", "comment"],
+    };
+    const idx = { raider: 0, name: 1, realm: 2, class: 3, spec: 4, role: 5, note: 6 };
+    let hdr = findRow(rows, row => (row || []).some(c => str(c).toLowerCase() === "raider") && (row || []).some(c => labels.name.indexOf(str(c).toLowerCase()) >= 0));
+    if (hdr >= 0) {
+      Object.keys(labels).forEach(k => {
+        const i = rows[hdr].findIndex(c => labels[k].indexOf(str(c).toLowerCase()) >= 0);
+        if (i >= 0) idx[k] = i;
+      });
+    } else hdr = 0; // no recognisable header: the first row is taken as the header
+    for (let r = hdr + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const raider = str(row[idx.raider]), name = str(row[idx.name]);
+      if (!raider && !name) continue; // empty row
+      if (!name) { out.ignored++; continue; } // a raider without a character name
+      out.list.push({
+        raider, name,
+        realm: str(row[idx.realm]),
+        class: normClass(row[idx.class]), classText: str(row[idx.class]),
+        spec: str(row[idx.spec]),
+        role: roleOf(row[idx.role]), roleText: str(row[idx.role]),
+        note: str(row[idx.note]),
+      });
+    }
+    return out;
+  }
+
   // ───────────────────────── Boss progress + WCL data tabs ─────────────────────────
-  const SINGLE = { normal: "N", heroic: "H", mythic: "M" };
   function parseKillCell(v) {
     const t = str(v);
     if (!t || /^[—–-]$/.test(t)) return { state: "none" };
@@ -294,7 +337,7 @@
     if (!rows || !rows.length) return null;
     const tiers = [];
     let cur = null;
-    rows.forEach((row, r) => {
+    rows.forEach(row => {
       const a = str(row[0]);
       const h = a.match(/^(.*?)\s{2,}N\s+(\d+)\/(\d+)\s*·\s*H\s+(\d+)\/(\d+)\s*·\s*M\s+(\d+)\/(\d+)/);
       if (h) {
@@ -388,9 +431,11 @@
   }
 
   // ───────────────────────── everything together ─────────────────────────
+  // options.tabNames: the names of the tabs as configured (config.js → tabs), because `tabs` is keyed by those names.
   function build(tabs, options) {
     const o = Object.assign({ now: Date.now(), tz: "Europe/Brussels", guildName: "", weeksBack: 2, weeksAhead: 4, countUpcomingNights: false }, options || {});
     const tz = o.tz;
+    const N = Object.assign({}, DEFAULT_TAB_NAMES, o.tabNames || {});
     const warnings = [];
     const guard = (label, fn, fallback) => {
       try { return fn(); } catch (err) { warnings.push(`${label}: ${err.message}`); return fallback; }
@@ -399,19 +444,19 @@
     const has = name => tabs[name] && tabs[name].length;
 
     const todayKey = dayKeyIn(o.now, tz);
-    const skip = guard("Skip dates", () => parseSkip(tabs["Skip dates"]), { keys: new Set(), notes: {} });
-    const roster = guard("Roster", () => parseRoster(tabs["Roster"]), []);
+    const skip = guard("Skip dates", () => parseSkip(tabs[N.skip]), { keys: new Set(), notes: {} });
+    const roster = guard("Roster", () => parseRoster(tabs[N.roster]), []);
 
     const nights = {
-      monday: guard("Monday", () => parseNight(tabs["Monday"], "monday", tz), null),
-      wednesday: guard("Wednesday", () => parseNight(tabs["Wednesday"], "wednesday", tz), null),
+      monday: guard("Monday", () => parseNight(tabs[N.monday], "monday", tz), null),
+      wednesday: guard("Wednesday", () => parseNight(tabs[N.wednesday], "wednesday", tz), null),
     };
-    nights.monday && (nights.monday.groups = guard("Monday Groups", () => parseGroups(tabs["Monday Groups"], "Monday Groups"), null));
-    nights.wednesday && (nights.wednesday.groups = guard("Wednesday Groups", () => parseGroups(tabs["Wednesday Groups"], "Wednesday Groups"), null));
+    nights.monday && (nights.monday.groups = guard("Monday Groups", () => parseGroups(tabs[N.mondayGroups], N.mondayGroups), null));
+    nights.wednesday && (nights.wednesday.groups = guard("Wednesday Groups", () => parseGroups(tabs[N.wednesdayGroups], N.wednesdayGroups), null));
     Object.values(nights).forEach(n => { if (n) n.skipped = skip.keys.has(n.dateKey); });
 
     // attendance: the tab also counts nights that have not happened yet; those are left out here
-    const att = guard("Attendance", () => parseAttendance(tabs["Attendance"], tz), null);
+    const att = guard("Attendance", () => parseAttendance(tabs[N.attendance], tz), null);
     let attendance = null;
     if (att) {
       const keep = att.events.map(e => o.countUpcomingNights || e.key < todayKey);
@@ -424,18 +469,26 @@
       };
     }
 
-    if (!roster.length && attendance) attendance.rows.forEach(r => roster.push({ name: r.name, charName: "", class: "", classText: "", role: "", trial: false, joined: null, lastSignup: null }));
+    if (!roster.length && attendance) attendance.rows.forEach(r => roster.push({ name: r.name, charName: "", class: "", classText: "", role: "", trial: false, joined: null, lastSignup: null, alts: [] }));
+
+    // alts: every alt is attached to the raider of the same name in the Roster tab; the rest are reported as orphans
+    const altsTab = guard("Alts", () => parseAlts(tabs[N.alts]), { found: false, list: [], ignored: 0 });
+    const owners = new Map();
+    roster.forEach(r => { r.alts = []; const k = foldName(r.name); if (!owners.has(k)) owners.set(k, r); });
+    const orphans = [];
+    altsTab.list.forEach(a => { const owner = owners.get(foldName(a.raider)); if (owner) owner.alts.push(a); else orphans.push(a); });
+    const alts = { found: altsTab.found, total: altsTab.list.length - orphans.length, orphans, ignored: altsTab.ignored };
 
     // last signup per raider (newest across both nights)
     const last = {};
     Object.values(nights).forEach(n => n && n.signedUp.forEach(s => { if (s.at && (!last[s.name] || s.at > last[s.name])) last[s.name] = s.at; }));
     roster.forEach(r => { r.lastSignup = last[r.name] || null; });
 
-    const calTab = guard("Calendar", () => parseCalendarTab(tabs["Calendar"], tz), { byKey: {}, refreshed: null });
+    const calTab = guard("Calendar", () => parseCalendarTab(tabs[N.calendar], tz), { byKey: {}, refreshed: null });
     const calendar = guard("Calendar", () => buildCalendar({ todayKey, skip, nights, tab: calTab, attendance, weeksBack: o.weeksBack, weeksAhead: o.weeksAhead, tz }), { today: todayKey, weeks: [] });
 
-    const progress = guard("Boss progress", () => parseBossProgress(tabs["Boss progress"]), null);
-    const reports = guard("WCL data", () => parseReports(tabs["WCL data"]), []);
+    const progress = guard("Boss progress", () => parseBossProgress(tabs[N.bossProgress]), null);
+    const reports = guard("WCL data", () => parseReports(tabs[N.wcl]), []);
 
     // newest refresh stamp of the hourly tabs
     const stamps = [nights.monday && nights.monday.refreshed, nights.wednesday && nights.wednesday.refreshed, attendance && attendance.refreshed].filter(s => s && s.ms);
@@ -448,7 +501,7 @@
       guild: { name: o.guildName },
       refreshed: stamps[0] || null,
       buffDefs: buffSource ? buffSource.buffs.list.map(b => ({ buff: b.buff, cls: b.cls })) : [],
-      roster, nights, calendar, attendance,
+      roster, alts, nights, calendar, attendance,
       skip: { dates: Array.from(skip.keys).sort(), notes: skip.notes },
       calendarTabRefreshed: calTab.refreshed,
       logs: { progress, reports },
@@ -459,9 +512,8 @@
   }
 
   return {
-    build, CLASSES, ROLE_KEYS,
-    // exported for the pages and for tests
-    parseNight, parseGroups, parseAttendance, parseCalendarTab, parseSkip, parseRoster, parseBossProgress, parseKillCell, parseReports, buildCalendar,
-    serialToParts, serialToUtc, wallToUtc, parseStamp, dayKeyIn, dateCellKey, keyMs, shiftKey, dowOfKey, isoWeek, normClass, roleOf, statusOf,
+    build, CLASSES, ROLE_KEYS, DEFAULT_TAB_NAMES,
+    parseNight, parseGroups, parseAttendance, parseCalendarTab, parseSkip, parseRoster, parseAlts, parseBossProgress, parseKillCell, parseReports, buildCalendar,
+    serialToParts, serialToUtc, wallToUtc, parseStamp, dayKeyIn, dateCellKey, keyMs, shiftKey, dowOfKey, isoWeek, normClass, roleOf, statusOf, foldName,
   };
 });

@@ -8,11 +8,12 @@
 (function (root) {
   "use strict";
 
-  // tab key → [column span, tab name in config]. Roster is read as two spans so that column B (Discord ID) is skipped.
+  // [tab key, column span, optional]. Roster is read as two spans so that column B (Discord ID) is skipped.
+  // An optional tab (Alts) may be missing: the dashboard then simply has no alts and shows no warning.
   const SPANS = [
     ["monday", "A:J"], ["wednesday", "A:J"], ["attendance", "A:AZ"], ["calendar", "A:J"], ["skip", "A:B"],
     ["mondayGroups", "A:I"], ["wednesdayGroups", "A:I"], ["bossProgress", "A:E"], ["wcl", "A:K"],
-    ["roster", "A:A"], ["roster", "C:G"],
+    ["roster", "A:A"], ["roster", "C:G"], ["alts", "A:G", true],
   ];
 
   const q = name => `'${String(name).replace(/'/g, "''")}'`;
@@ -53,14 +54,14 @@
     const base = (cfg.apiBase || "https://sheets.googleapis.com").replace(/\/+$/, "");
     const id = encodeURIComponent(cfg.sheetId);
     const common = `key=${encodeURIComponent(cfg.apiKey)}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS`;
-    const wanted = SPANS.map(([key, span]) => ({ key, name: cfg.tabs[key], range: `${q(cfg.tabs[key])}!${span}` }));
+    const wanted = SPANS.map(([key, span, optional]) => ({ key, optional: !!optional, name: cfg.tabs[key], range: `${q(cfg.tabs[key])}!${span}` }));
 
     const assemble = (results) => {
       const tabs = {}, missing = [];
       const parts = {};
       wanted.forEach((w, i) => {
         const r = results[i];
-        if (r === null) { if (!missing.includes(w.name)) missing.push(w.name); return; }
+        if (r === null) { if (!w.optional && !missing.includes(w.name)) missing.push(w.name); return; }
         (parts[w.key] = parts[w.key] || []).push(r);
       });
       Object.keys(parts).forEach(key => {
@@ -77,7 +78,7 @@
       const ranges = body.valueRanges || [];
       return assemble(wanted.map((w, i) => (ranges[i] && ranges[i].values) || []));
     } catch (err) {
-      // 2. one tab has another name than configured → Google refuses the whole batch. Ask for the tabs one by one.
+      // 2. one tab has another name than configured (or does not exist) → Google refuses the whole batch. Ask for the tabs one by one.
       if (!(err.code === "http" && err.status === 400 && /parse range|unable to parse|not found/i.test(err.googleMessage || ""))) throw err;
     }
 

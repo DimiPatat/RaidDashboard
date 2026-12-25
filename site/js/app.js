@@ -8,7 +8,7 @@
   // ───────────────────────── config ─────────────────────────
   const DEFAULT_TABS = {
     monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
-    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts",
   };
   const C = window.DASHBOARD_CONFIG || {};
   const CFG = Object.assign(
@@ -20,6 +20,7 @@
       // this list (accents and capitals ignored) is linked with its exact name and its own realm; anything else uses `realm`.
       // `aliases` = roster spelling → name in the list, for names that are spelled differently in the Roster tab.
       // `realms` = optional exceptions per character name, e.g. { "Awaki": "tarren-mill" } (wins over the list)
+      // For alts, the Realm column of the Alts tab wins over all of this.
       raiderIo: Object.assign({ region: "eu", realm: "silvermoon", realms: {}, characters: [], aliases: {} }, C.raiderIo || {}),
     }
   );
@@ -44,6 +45,7 @@
   };
   const GROUPS = [["g1", "Group 1"], ["g2", "Group 2"], ["g3", "Group 3"], ["g4", "Group 4"], ["bench", "Bench"]];
   const DIFFS = [["normal", "Normal"], ["heroic", "Heroic"], ["mythic", "Mythic"]];
+  const MAX_CHIPS = 3; // alt chips shown in the Roster table before "+N"
 
   const state = {
     model: null, demo: DEMO, demoNow: null,
@@ -51,6 +53,9 @@
     openRole: { monday: null, wednesday: null }, // which role tile is expanded on each night card of the Overview
     nightFilter: "all",
     rosterRole: "all", rosterSearch: "", rosterSort: { key: "name", dir: 1 },
+    rosterMode: "mains",      // "mains" | "all" (mains + alts)
+    rosterOnlyAlts: false,    // only raiders that have at least one alt
+    openAlts: new Set(),      // raiders whose alt list is expanded in the Roster table
     themeInfo: null,
   };
 
@@ -112,8 +117,8 @@
   }
 
   // ───────────────────────── Raider.IO link ─────────────────────────
-  // https://raider.io/characters/<region>/<realm-slug>/<character name>. Region and realm come from config (default eu / silvermoon),
-  // the name from the Roster tab. Only encoded parts are put behind a fixed https://raider.io/ prefix, so nothing from the sheet can change the target.
+  // https://raider.io/characters/<region>/<realm-slug>/<character name>. Only encoded parts are put behind a fixed https://raider.io/ prefix,
+  // so nothing from the sheet can change the target.
   const fold = t => String(t || "").trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/ø/gi, "o").replace(/æ/gi, "ae").replace(/ß/g, "ss").replace(/[łŁ]/g, "l").replace(/[đĐð]/g, "d").toLowerCase();
   // "TarrenMill" / "Tarren Mill" / "tarren-mill" → tarren-mill, "Aman'thul" → amanthul, "Blade'sEdge" → blades-edge (Raider.IO's realm addresses)
@@ -135,7 +140,8 @@
     return rioIndex;
   }
 
-  function raiderIoUrl(charName) {
+  // realmText (optional) = a realm given for this very character (the Realm column of the Alts tab); it wins over everything else
+  function raiderIoUrl(charName, realmText) {
     const typed = String(charName || "").trim();
     if (!typed) return null;
     const r = CFG.raiderIo;
@@ -145,12 +151,13 @@
     const name = entry ? entry.name : typed;
     const region = /^(us|eu|kr|tw|cn)$/i.test(String(r.region).trim()) ? String(r.region).trim().toLowerCase() : "eu";
     const own = Object.keys(r.realms || {}).find(k => fold(k) === fold(typed) || fold(k) === fold(name));
-    const realm = realmSlug(own ? r.realms[own] : (entry && entry.realm) || r.realm);
+    const given = String(realmText || "").trim();
+    const realm = realmSlug(given || (own ? r.realms[own] : (entry && entry.realm) || r.realm));
     if (!realm) return null;
     return `https://raider.io/characters/${region}/${encodeURIComponent(realm)}/${encodeURIComponent(name)}`;
   }
-  function raiderIoCell(charName) {
-    const url = raiderIoUrl(charName);
+  function raiderIoCell(charName, realmText) {
+    const url = raiderIoUrl(charName, realmText);
     if (!url) return html`<span class="muted">–</span>`;
     const icon = html`<img src="img/raiderio.svg" alt="" width="26" height="26">`;
     // the demo data has fictional characters: do not link them to real people's profiles
@@ -308,64 +315,132 @@
 
   // ───────────────────────── page: roster ─────────────────────────
   const emptyStat = { mon: { p: 0, t: 0 }, wed: { p: 0, t: 0 }, all: { p: 0, t: 0 } };
+  const allAlts = () => S().roster.flatMap(r => r.alts || []);
+  const hasAlts = () => S().roster.some(r => (r.alts || []).length > 0);
+  const wideMode = () => state.rosterMode === "all";
+  const searchQuery = () => fold(state.rosterSearch);
+  const altMatchesSearch = a => { const q = searchQuery(); return !!q && fold([a.name, a.class || a.classText, a.spec].join(" ")).includes(q); };
+
   function rosterRows() {
     const stats = attendanceStats();
-    let rows = S().roster.map(r => Object.assign({}, r, { st: stats[r.name] || emptyStat }));
-    if (state.rosterRole !== "all") rows = rows.filter(r => r.role === state.rosterRole);
-    const q = state.rosterSearch.trim().toLowerCase();
-    if (q) rows = rows.filter(r => (r.name + " " + r.charName + " " + r.class).toLowerCase().includes(q));
+    let rows = S().roster.map(r => Object.assign({}, r, { alts: r.alts || [], st: stats[r.name] || emptyStat }));
+    if (state.rosterRole !== "all") rows = rows.filter(r => r.role === state.rosterRole || (wideMode() && r.alts.some(a => a.role === state.rosterRole)));
+    if (state.rosterOnlyAlts) rows = rows.filter(r => r.alts.length > 0);
+    const q = searchQuery();
+    if (q) rows = rows.filter(r => fold(r.name + " " + r.charName + " " + r.class).includes(q) || r.alts.some(altMatchesSearch));
     const { key, dir } = state.rosterSort;
-    const val = r => ({ name: r.name.toLowerCase(), char: r.charName.toLowerCase(), class: r.class.toLowerCase(), role: ROLE_KEYS.indexOf(r.role), mon: r.st.mon.p, wed: r.st.wed.p, all: r.st.all.p, last: r.lastSignup || 0 })[key];
+    const val = r => ({ name: r.name.toLowerCase(), char: r.charName.toLowerCase(), class: r.class.toLowerCase(), role: ROLE_KEYS.indexOf(r.role), alts: r.alts.length, mon: r.st.mon.p, wed: r.st.wed.p, all: r.st.all.p, last: r.lastSignup || 0 })[key];
     rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * dir; });
     return rows;
   }
+
+  // small chip in the table: class-coloured dot + character name (gold outline = this alt is why the raider is shown)
+  function altChip(a) {
+    const hit = altMatchesSearch(a) || (wideMode() && state.rosterRole !== "all" && a.role === state.rosterRole);
+    const tip = [a.class || a.classText, a.spec, a.role].filter(Boolean).join(" · ");
+    return html`<span class="achip ${hit ? "hit" : ""}" title="${tip}"><i class="adot" style="background:${classColor(a.class)}"></i>${a.name}</span>`;
+  }
+  function altCard(a) {
+    const sub = [a.class || a.classText, a.spec].filter(Boolean).join(" · ");
+    const more = [a.realm, a.note].filter(Boolean).join(" · ");
+    return html`<div class="altcard">
+      <div class="altcard-h"><span class="pname" style="color:${classColor(a.class)}">${a.name}</span>${raiderIoCell(a.name, a.realm)}</div>
+      <div class="small">${roleIcon(a.role)} ${a.role || a.roleText || "no role"}${sub ? " · " + sub : ""}</div>
+      ${more ? html`<div class="small muted">${more}</div>` : ""}
+    </div>`;
+  }
+
+  const altsLabel = (open, n, name) => `${open ? "Hide" : "Show"} the ${n} alt${n === 1 ? "" : "s"} of ${name}`;
+  const altRowHtml = (r, cols) => html`<tr class="altrow"><td colspan="${cols}"><div class="altpanel"><h3>Alts of ${r.name} (${r.alts.length})</h3><div class="altcards">${r.alts.map(altCard)}</div></div></td></tr>`;
+
   function rosterTable() {
     const rows = rosterRows();
+    const withAlts = hasAlts();
+    const cols = withAlts ? 11 : 10;
     const th = (k, label) => html`<th class="sortable" data-act="sort" data-v="${k}">${label}${state.rosterSort.key === k ? (state.rosterSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
     const cell = x => (x.t ? html`<td class="${pctClass(x.p)}-t">${x.p}%</td>` : html`<td class="muted">–</td>`);
-    return html`<div class="scroll"><table class="tbl">
-      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Role")}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
-      <tbody>${rows.length ? rows.map(r => html`<tr>
-        <td>${nameSpan(r.name, r.class)}</td>
+    const body = rows.length ? rows.map(r => {
+      const n = r.alts.length, open = n > 0 && state.openAlts.has(r.name);
+      const chev = n ? html`<button type="button" class="chev ${open ? "open" : ""}" data-act="alts" data-v="${r.name}" aria-expanded="${String(open)}" aria-label="${altsLabel(open, n, r.name)}"></button>` : html`<span class="chev-gap" aria-hidden="true"></span>`;
+      const altCell = !withAlts ? "" : n
+        ? html`<td><button type="button" class="altchips" data-act="alts" data-v="${r.name}" aria-expanded="${String(open)}" aria-label="${altsLabel(open, n, r.name)}">${r.alts.slice(0, MAX_CHIPS).map(altChip)}${n > MAX_CHIPS ? html`<span class="achip more">+${n - MAX_CHIPS}</span>` : ""}</button></td>`
+        : html`<td class="muted">–</td>`;
+      return html`<tr class="${open ? "open" : ""}">
+        <td class="name-td">${withAlts ? chev : ""}${nameSpan(r.name, r.class)}</td>
         <td class="small">${r.charName || "–"}</td>
         <td class="rio-td">${raiderIoCell(r.charName)}</td>
         <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
         <td>${roleIcon(r.role)} <span class="small muted">${r.role}</span></td>
+        ${altCell}
         ${cell(r.st.mon)}${cell(r.st.wed)}
         <td>${r.st.all.t ? html`<span class="pill ${pctClass(r.st.all.p)}">${r.st.all.p}%</span>` : html`<span class="muted">–</span>`}</td>
         <td class="small">${r.lastSignup ? fmtShort(r.lastSignup) : "–"}</td>
-        <td class="small">${r.trial ? html`<span class="badge warn">trial</span>` : ""}${r.joined ? html` <span class="muted">since ${dm(r.joined)}</span>` : ""}</td></tr>`) : html`<tr><td colspan="10" class="muted">No raiders match.</td></tr>`}</tbody></table></div>
-      <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.</p>`;
+        <td class="small">${r.trial ? html`<span class="badge warn">trial</span>` : ""}${r.joined ? html` <span class="muted">since ${dm(r.joined)}</span>` : ""}</td></tr>
+        ${open ? altRowHtml(r, cols) : ""}`;
+    }) : html`<tr><td colspan="${cols}" class="muted">No raiders match.</td></tr>`;
+    return html`<div class="scroll"><table class="tbl">
+      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Role")}${withAlts ? th("alts", "Alts") : ""}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
+      <tbody>${body}</tbody></table></div>
+      <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.${withAlts ? " Alts come from the Alts tab; click a row's alts to see them." : ""}</p>`;
   }
+
+  // mains and alts per role (characters, not people)
+  function altCoverage() {
+    const roster = S().roster, alts = allAlts();
+    const rows = ROLE_KEYS.map(role => ({ role, mains: roster.filter(x => x.role === role).length, alts: alts.filter(a => a.role === role).length }));
+    const max = Math.max(1, ...rows.map(c => c.mains + c.alts));
+    const noRole = alts.filter(a => !a.role).length;
+    return html`<section class="panel">
+      <header class="ph"><h2>Role coverage incl. alts</h2></header>
+      <div class="cov">${rows.map(c => html`<div class="cov-r">
+        <div class="cov-h"><span>${ROLES[c.role].icon} ${ROLES[c.role].label}</span><span class="small muted">${c.mains} mains + ${c.alts} alts</span></div>
+        <div class="stack" role="img" aria-label="${c.mains} mains and ${c.alts} alts"><i class="m" style="width:${(c.mains / max) * 100}%"></i><i class="a" style="width:${(c.alts / max) * 100}%"></i></div></div>`)}</div>
+      <div class="legend small"><span><i class="dot s-good"></i>Mains (${roster.length})</span><span><i class="dot gold"></i>Alts (${alts.length})</span></div>
+      ${noRole ? html`<p class="muted small">${noRole} alt${noRole === 1 ? " has" : "s have"} no role in the Alts tab and ${noRole === 1 ? "is" : "are"} not counted here.</p>` : ""}
+    </section>`;
+  }
+
   function pageRoster() {
-    const roster = S().roster;
-    const count = r => roster.filter(x => x.role === r).length;
+    const roster = S().roster, withAlts = hasAlts(), A = S().alts || { orphans: [], ignored: 0, total: 0 };
+    const countMains = r => roster.filter(x => x.role === r).length;
+    const countChip = r => roster.filter(x => x.role === r || (wideMode() && (x.alts || []).some(a => a.role === r))).length;
+    const characters = roster.map(r => r.class).concat(wideMode() ? allAlts().map(a => a.class) : []);
     const classes = {};
-    roster.forEach(r => { if (r.class) classes[r.class] = (classes[r.class] || 0) + 1; });
-    const covered = new Set(Object.keys(classes));
+    characters.forEach(c => { if (c) classes[c] = (classes[c] || 0) + 1; });
+    const covered = new Set(roster.map(r => r.class).filter(Boolean));
     const defs = S().buffDefs;
     const buffsOk = defs.filter(b => covered.has(b.cls)).length;
     const dist = Object.entries(classes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     const maxN = Math.max(1, ...dist.map(d => d[1]));
+    const notices = [];
+    if (A.orphans.length) notices.push(html`<div class="banner warn">${A.orphans.length} alt${A.orphans.length === 1 ? "" : "s"} in the Alts tab belong${A.orphans.length === 1 ? "s" : ""} to a raider who is not in the Roster tab: ${A.orphans.map(a => `${a.name} (Raider "${a.raider || "empty"}")`).join(", ")}. Check the spelling in the Raider column; it must equal the name in column A of the Roster tab.</div>`);
+    if (A.ignored) notices.push(html`<div class="banner warn">${A.ignored} row${A.ignored === 1 ? "" : "s"} in the Alts tab ${A.ignored === 1 ? "has" : "have"} no character name and ${A.ignored === 1 ? "is" : "are"} ignored.</div>`);
     return html`
-      <div class="grid kpis6">
+      ${notices}
+      <div class="grid kpisN">
         ${kpi("Roster", roster.length + " raiders")}
-        ${ROLE_KEYS.map(r => kpi(ROLES[r].icon + " " + ROLES[r].label, count(r)))}
+        ${withAlts ? kpi("Alts", A.total) : ""}
+        ${ROLE_KEYS.map(r => kpi(ROLES[r].icon + " " + ROLES[r].label, countMains(r)))}
         ${kpi("Buffs (roster)", defs.length ? `${buffsOk} / ${defs.length}` : "–", "", defs.length ? (buffsOk === defs.length ? "good" : "warn") : "")}
       </div>
-      <div class="grid roster-grid">
+      <div class="grid roster-grid ${withAlts ? "wide" : ""}">
         <section class="panel">
           <div class="toolbar">
-            <input id="roster-search" type="search" placeholder="Search raider, character, class…" value="${state.rosterSearch}" aria-label="Search roster">
-            ${toggle("rrole", [["all", `All (${roster.length})`], ...ROLE_KEYS.map(r => [r, `${ROLES[r].icon} ${count(r)}`])], state.rosterRole)}
+            <input id="roster-search" type="search" placeholder="${withAlts ? "Search raider, character or alt…" : "Search raider, character, class…"}" value="${state.rosterSearch}" aria-label="Search roster">
+            ${toggle("rrole", [["all", `All (${roster.length})`], ...ROLE_KEYS.map(r => [r, `${ROLES[r].icon} ${countChip(r)}`])], state.rosterRole)}
+            ${withAlts ? html`${toggle("rmode", [["mains", "Mains"], ["all", "Mains + alts"]], state.rosterMode)}
+              <label class="chk"><input type="checkbox" id="roster-only-alts" ${state.rosterOnlyAlts ? "checked" : ""}> Only raiders with alts</label>` : ""}
           </div>
           <div id="roster-table">${rosterTable()}</div>
         </section>
-        <section class="panel">
-          <header class="ph"><h2>Class distribution</h2></header>
-          <div class="dist">${dist.map(([cls, n]) => html`<div class="dist-r"><span style="color:${classColor(cls)}">${cls}</span>
-            <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
-        </section>
+        <div class="stackcol ${withAlts ? "pair" : ""}">
+          ${withAlts ? altCoverage() : ""}
+          <section class="panel">
+            <header class="ph"><h2>Class distribution</h2>${withAlts ? html`<span class="muted small">${wideMode() ? "mains + alts" : "mains"}</span>` : ""}</header>
+            <div class="dist">${dist.map(([cls, n]) => html`<div class="dist-r"><span style="color:${classColor(cls)}">${cls}</span>
+              <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
+          </section>
+        </div>
       </div>`;
   }
 
@@ -577,7 +652,8 @@
       return M.build(bundle.tabs, { now: state.demoNow, tz: CFG.timezone, countUpcomingNights: CFG.countUpcomingNights });
     }
     const { tabs, missing } = await window.RaidSheet.fetchTabs(CFG);
-    return M.build(tabs, { now: Date.now(), tz: CFG.timezone, missingTabs: missing, countUpcomingNights: CFG.countUpcomingNights });
+    // `tabs` is keyed by the configured tab names, so the model needs the same names
+    return M.build(tabs, { now: Date.now(), tz: CFG.timezone, missingTabs: missing, countUpcomingNights: CFG.countUpcomingNights, tabNames: CFG.tabs });
   }
 
   async function load() {
@@ -599,6 +675,8 @@
   }
 
   // ───────────────────────── events ─────────────────────────
+  const refreshRosterTable = () => { const t = document.getElementById("roster-table"); if (t) t.innerHTML = rosterTable().s; };
+
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-act]");
     if (!el) return;
@@ -610,28 +688,49 @@
       case "tier": state.tier = +v; break;
       case "nfilter": state.nightFilter = v; break;
       case "rrole": state.rosterRole = v; break;
+      case "rmode": state.rosterMode = v === "all" ? "all" : "mains"; break;
       case "role": {
         const [night, role] = String(v).split(":");
         if (!(night in state.openRole) || !ROLES[role]) return;
         state.openRole[night] = state.openRole[night] === role ? null : role; // click again to close
-        refocus = v;
+        refocus = `[data-act="role"][data-v="${v}"]`;
         break;
+      }
+      case "alts": { // open / close the alts of one raider (the chevron and the chips both do this); only this row changes
+        const open = !state.openAlts.has(v);
+        if (open) state.openAlts.add(v); else state.openAlts.delete(v);
+        const tr = el.closest("tr"), r = S().roster.find(x => x.name === v);
+        if (!tr || !r) { refreshRosterTable(); return; }
+        const next = tr.nextElementSibling, has = !!(next && next.classList.contains("altrow"));
+        if (open && !has) tr.insertAdjacentHTML("afterend", altRowHtml(r, tr.children.length).s);
+        if (!open && has) next.remove();
+        tr.classList.toggle("open", open);
+        tr.querySelectorAll('[data-act="alts"]').forEach(b => {
+          b.setAttribute("aria-expanded", String(open));
+          b.setAttribute("aria-label", altsLabel(open, r.alts.length, r.name));
+          if (b.classList.contains("chev")) b.classList.toggle("open", open);
+        });
+        return;
       }
       case "sort": state.rosterSort = { key: v, dir: state.rosterSort.key === v ? -state.rosterSort.dir : 1 }; break;
       case "reload": state.model = null; load(); return;
       default: return;
     }
     renderPage();
-    if (refocus) { // the page was redrawn: give the keyboard focus back to the tile that was used
-      const b = document.querySelector(`[data-act="role"][data-v="${refocus}"]`);
+    if (refocus) { // the page was redrawn: give the keyboard focus back to the control that was used
+      const b = document.querySelector(refocus);
       if (b) b.focus({ preventScroll: true });
     }
   });
   document.addEventListener("input", e => {
     if (e.target.id !== "roster-search") return;
     state.rosterSearch = e.target.value;
-    const t = document.getElementById("roster-table");
-    if (t) t.innerHTML = rosterTable().s;
+    refreshRosterTable();
+  });
+  document.addEventListener("change", e => {
+    if (e.target.id !== "roster-only-alts") return;
+    state.rosterOnlyAlts = !!e.target.checked;
+    refreshRosterTable();
   });
   window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 
