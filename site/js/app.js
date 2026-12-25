@@ -380,8 +380,7 @@
     }) : html`<tr><td colspan="${cols}" class="muted">No raiders match.</td></tr>`;
     return html`<div class="scroll"><table class="tbl">
       <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Main Char Role")}${withAlts ? th("alts", "Alts") : ""}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
-      <tbody>${body}</tbody></table></div>
-      <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.${withAlts ? " Alts come from the Alts tab; click a row's alts to see them." : ""}</p>`;
+      <tbody>${body}</tbody></table></div>`;
   }
 
   function pageRoster() {
@@ -429,8 +428,8 @@
           <div id="roster-table">${rosterTable()}</div>
         </section>
         <div class="stackcol">
-          ${buffPanel(mainBuffs, `Classes of the ${roster.length} main characters (the whole roster, signed up or not).`, "Raid buffs · Main characters", true)}
-          ${withAlts ? buffPanel(altBuffs, `Classes of the ${A.total} alt${A.total === 1 ? "" : "s"} in the Alts tab.`, "Raid buffs · Alts", true) : ""}
+          ${buffPanel(mainBuffs, "", "Raid buffs · Main characters", true)}
+          ${withAlts ? buffPanel(altBuffs, "", "Raid buffs · Alts", true) : ""}
         </div>
       </div>`;
   }
