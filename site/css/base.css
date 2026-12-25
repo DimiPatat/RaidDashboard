@@ -51,7 +51,7 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 14px; outline: 
 .grid.kpis6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .grid.kpisN { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 .grid.cal-grid { grid-template-columns: minmax(0, 1fr) 300px; }
-.grid.roster-grid { grid-template-columns: minmax(0, 1fr) 290px; align-items: start; }
+.grid.roster-grid { grid-template-columns: minmax(0, 1fr) 265px; align-items: start; }
 .grid.groups-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; }
 .stackcol { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -213,9 +213,9 @@ a.rio:hover, a.rio:focus-visible { transform: translateY(-1px); box-shadow: 0 0 
 
 /* Alts on the Roster: chips in the table, an expandable row with one card per alt, role coverage, filter controls */
 .name-td { white-space: nowrap; }
-.chev, .chev-gap { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: middle; }
+.chev, .chev-gap { display: inline-block; flex: none; width: 16px; height: 18px; margin-right: 5px; vertical-align: middle; }
 button.chev { position: relative; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 4px; }
-button.chev::before { content: ""; position: absolute; left: 5px; top: 4px; width: 6px; height: 6px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); transition: transform .12s; }
+button.chev::before { content: ""; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); transition: transform .12s; }
 button.chev.open::before { transform: rotate(45deg); top: 3px; }
 button.chev:hover { background: rgba(255,255,255,.1); }
 button.altchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 2px; margin: -2px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; max-width: 270px; }
@@ -233,15 +233,24 @@ tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255
 .altcard-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; white-space: nowrap; }
 .chk input { accent-color: var(--accent); width: 16px; height: 16px; }
-.cov { display: grid; gap: 10px; }
-.cov-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 3px; }
-.stack { display: flex; height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
-.stack i { display: block; height: 100%; } .stack .m { background: var(--good); } .stack .a { background: var(--accent-2); }
 @media (prefers-reduced-motion: reduce) { button.chev::before { transition: none; } }
-/* with alts the table needs the full width (11 columns); the two side panels then sit side by side below it */
-.grid.roster-grid.wide { grid-template-columns: minmax(0, 1fr); }
-.stackcol.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-@media (max-width: 960px) { .stackcol.pair { grid-template-columns: 1fr; } }
 
 /* Roster: the main character is written in its class colour */
 .mainchar { font-weight: 600; }
+
+/* Roster layout: class distribution on top (bars in several columns), then the roster table with the two raid-buff panels to its right */
+.dist.wide { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 22px; }
+.dist.wide .dist-r { grid-template-columns: 108px 1fr 22px; }
+.buff.compact { grid-template-columns: minmax(0, 1fr) 28px; grid-template-areas: "n i" "c i"; gap: 0 8px; padding: 6px 10px; }
+.buff.compact .buff-n { grid-area: n; } .buff.compact .buff-c { grid-area: c; font-size: 12px; } .buff.compact .buff-i { grid-area: i; align-self: center; }
+
+/* The Roster table shares its row with the raid-buff column, so it is a bit more compact than the other tables:
+   tighter cell padding, headers and notes may wrap onto two lines */
+#roster-table .tbl th, #roster-table .tbl td { padding: 7px 5px; }
+#roster-table .tbl th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+#roster-table .tbl td:last-child { white-space: normal; }
+#roster-table button.altchips { max-width: 200px; }
+#roster-table .tbl td.name-td { white-space: normal; }
+.nm { display: flex; align-items: baseline; }
+.nm .chev, .nm .chev-gap { align-self: center; }
+#roster-table .tbl thead th:nth-child(5) { min-width: 78px; }   /* "Main Char Role" on two lines, not three */
