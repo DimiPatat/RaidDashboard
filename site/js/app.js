@@ -407,9 +407,15 @@
     const characters = roster.map(r => r.class).concat(wideMode() ? allAlts().map(a => a.class) : []);
     const classes = {};
     characters.forEach(c => { if (c) classes[c] = (classes[c] || 0) + 1; });
-    const covered = new Set(roster.map(r => r.class).filter(Boolean));
     const defs = S().buffDefs;
-    const buffsOk = defs.filter(b => covered.has(b.cls)).length;
+    // a buff is covered when at least one character of that class exists; the buffs and their classes are the ones of the Monday / Wednesday tabs
+    const buffsFor = chars => {
+      const have = new Set(chars.map(c => c.class).filter(Boolean));
+      const list = defs.map(b => ({ buff: b.buff, cls: b.cls, ok: have.has(b.cls) }));
+      return { covered: list.filter(b => b.ok).length, total: list.length, list };
+    };
+    const mainBuffs = buffsFor(roster), altBuffs = buffsFor(allAlts());
+    const buffsOk = mainBuffs.covered;
     const dist = Object.entries(classes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     const maxN = Math.max(1, ...dist.map(d => d[1]));
     const notices = [];
@@ -441,6 +447,10 @@
               <span class="bar"><i style="width:${(n / maxN) * 100}%;background:${classColor(cls)}"></i></span><span class="small">${n}</span></div>`)}</div>
           </section>
         </div>
+      </div>
+      <div class="grid two">
+        ${buffPanel(mainBuffs, `Classes among the ${roster.length} main characters in the Roster tab (everyone on the roster, whether or not they signed up).`, "Raid buffs · Main characters")}
+        ${withAlts ? buffPanel(altBuffs, `Classes among the ${A.total} alt${A.total === 1 ? "" : "s"} in the Alts tab.`, "Raid buffs · Alts") : ""}
       </div>`;
   }
 
