@@ -366,8 +366,8 @@
         ? html`<td><button type="button" class="altchips" data-act="alts" data-v="${r.name}" aria-expanded="${String(open)}" aria-label="${altsLabel(open, n, r.name)}">${r.alts.slice(0, MAX_CHIPS).map(altChip)}${n > MAX_CHIPS ? html`<span class="achip more">+${n - MAX_CHIPS}</span>` : ""}</button></td>`
         : html`<td class="muted">–</td>`;
       return html`<tr class="${open ? "open" : ""}">
-        <td class="name-td">${withAlts ? chev : ""}${nameSpan(r.name, r.class)}</td>
-        <td class="small">${r.charName || "–"}</td>
+        <td class="name-td">${withAlts ? chev : ""}<span class="pname">${r.name}</span></td>
+        <td class="small">${r.charName ? html`<span class="mainchar" style="color:${classColor(r.class)}">${r.charName}</span>` : "–"}</td>
         <td class="rio-td">${raiderIoCell(r.charName)}</td>
         <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
         <td>${roleIcon(r.role)} <span class="small muted">${r.role}</span></td>
@@ -379,7 +379,7 @@
         ${open ? altRowHtml(r, cols) : ""}`;
     }) : html`<tr><td colspan="${cols}" class="muted">No raiders match.</td></tr>`;
     return html`<div class="scroll"><table class="tbl">
-      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Role")}${withAlts ? th("alts", "Alts") : ""}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
+      <thead><tr>${th("name", "Raider")}${th("char", "Main character")}<th>Raider.IO</th>${th("class", "Class")}${th("role", "Main Char Role")}${withAlts ? th("alts", "Alts") : ""}${th("mon", "Mon")}${th("wed", "Wed")}${th("all", "Overall")}${th("last", "Last signup")}<th>Notes</th></tr></thead>
       <tbody>${body}</tbody></table></div>
       <p class="muted small">Showing ${rows.length} of ${S().roster.length} raiders. Class and role are the ones in the Roster tab; attendance is for the last 30 days.${withAlts ? " Alts come from the Alts tab; click a row's alts to see them." : ""}</p>`;
   }
