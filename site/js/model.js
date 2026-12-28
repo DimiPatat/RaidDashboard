@@ -69,7 +69,6 @@
     return again === utc ? utc : again;
   }
   const serialToUtc = (serial, tz) => wallToUtc(serialToParts(serial), tz);
-
   // "23/12/2026 17:44:06" (anywhere in a text) → instant
   function parseStamp(text, tz) {
     const m = str(text).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
@@ -110,7 +109,6 @@
     if (/absen/i.test(t)) return { role: "", kind: "absence", attending: false };
     return { role: "", kind: "unknown", attending: true };
   }
-
   function findRow(rows, test, from) {
     for (let r = from || 0; r < rows.length; r++) if (test(rows[r], r)) return r;
     return -1;
@@ -131,7 +129,6 @@
     const title = str(cell(rows, 0, 0));
     const m = title.match(/^(.*?)\s+[—–-]\s+(.*?)\s+\((\d{1,2})\/(\d{1,2})\/(\d{4})\)\s*$/);
     if (!m) return null; // "No event found for this channel."
-
     const hdr = findRow(rows, row => str(row[2]) === "Name" && /status/i.test(str(row[4])));
     if (hdr < 0) return null;
 
@@ -141,7 +138,6 @@
       if (!a || /everyone signed up/i.test(a)) break;
       missing.push(a);
     }
-
     const signedUp = [];
     for (let r = hdr + 1; r < rows.length; r++) {
       const name = str(cell(rows, r, 2));
@@ -150,7 +146,6 @@
       const at = cell(rows, r, 5);
       signedUp.push({ name, status: str(cell(rows, r, 4)), role: st.role, kind: st.kind, attending: st.attending, at: isNum(at) ? serialToUtc(at, tz) : null });
     }
-
     const counts = { attending: 0, absent: 0, none: missing.length };
     const roleCounts = { Tank: 0, Healer: 0, Melee: 0, Ranged: 0, Late: 0, Bench: 0 };
     signedUp.forEach(s => {
@@ -170,7 +165,6 @@
         buffList.push({ buff, cls: str(cell(rows, r, 8)), ok: /✅/.test(str(cell(rows, r, 9))) });
       }
     }
-
     return {
       key,
       tab: str(m[1]),
@@ -217,7 +211,6 @@
     if (!rows || !rows.length) return null;
     const hdr = findRow(rows, row => str(row[0]) === "Name" && /attended/i.test(str(row[1])));
     if (hdr < 0) return null;
-
     const events = []; // {col, key, night}
     for (let c = 4; c < (rows[hdr] || []).length; c++) {
       const m = str(rows[hdr][c]).match(/^([A-Za-z]{3})\w*\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -266,6 +259,8 @@
   }
 
   // ───────────────────────── Roster tab ─────────────────────────
+  // Columns: A Name · (B Discord ID, never read) · C CharName · D Class · E Role · F Trial · G JoinDate · H Realm (optional).
+  // The Realm column is found by its header ("Realm" / "Server"), otherwise column H is used.
   function parseRoster(rows) {
     const out = [];
     const head = ((rows || [])[0] || []).map(c => str(c).toLowerCase());
@@ -283,7 +278,7 @@
         trial: /trial/i.test(str(row[5])),
         joined: dateCellKey(row[6]),
         realm: str(row[iRealm]),
-        lastSignup: null,,
+        lastSignup: null,
         alts: [],
       });
     });
@@ -356,7 +351,6 @@
     if (!tiers.length) return null;
     return { note: str(cell(rows, 1, 0)).replace(/^Last refreshed:\s*/i, ""), tiers };
   }
-
   function parseReports(rows) {
     if (!rows || rows.length < 2) return [];
     const head = rows[0].map(str);
@@ -414,6 +408,7 @@
     const tabFinalBefore = tab.refreshed && tab.refreshed.ms ? dayKeyIn(tab.refreshed.ms, tz) : "0000-00-00";
     const mondayKey = shiftKey(todayKey, -((dowOfKey(todayKey) + 6) % 7));
     const startKey = shiftKey(mondayKey, -weeksBack * 7);
+
     const attByKey = {};
     if (attendance) {
       attendance.events.forEach((e, i) => {
@@ -499,7 +494,7 @@
       };
     }
 
-    if (!roster.length && attendance) attendance.rows.forEach(r => roster.push({ name: r.name, charName: "", class: "", classText: "", role: "", trial: false, joined: null, lastSignup: null, alts: [] }));
+    if (!roster.length && attendance) attendance.rows.forEach(r => roster.push({ name: r.name, charName: "", class: "", classText: "", role: "", trial: false, joined: null, realm: "", lastSignup: null, alts: [] }));
 
     // alts: every alt is attached to the raider of the same name in the Roster tab; the rest are reported as orphans
     const altsTab = guard("Alts", () => parseAlts(tabs[N.alts]), { found: false, list: [], ignored: 0 });
