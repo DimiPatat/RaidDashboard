@@ -56,7 +56,7 @@ export function rosterTable() {
     return html`<tr class="${open ? "open" : ""}">
       <td class="name-td"><div class="nm">${withAlts ? chev : ""}<span class="pname">${r.name}</span></div></td>
       <td class="small">${r.charName ? html`<span class="mainchar" style="color:${classColor(r.class)}">${r.charName}</span>` : "–"}</td>
-      <td class="rio-td">${raiderIoCell(r.charName)}</td>
+      <td class="rio-td">${raiderIoCell(r.charName, r.realm)}</td>
       <td>${r.class ? html`<span style="color:${classColor(r.class)}">${r.class}</span>` : html`<span class="muted">${r.classText || "–"}</span>`}</td>
       <td>${roleIcon(r.role)} <span class="small muted">${r.role}</span></td>
       ${altCell}
