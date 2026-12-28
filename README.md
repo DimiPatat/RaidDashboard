@@ -94,7 +94,7 @@ Row 1 = headers, found by name, any order; empty cells are simply not shown:
 - **Tanks / Healers / DPS / Notes:** one tip per line (Alt+Enter in the cell). **Mechanics:** comma separated.
 
 ### Boss portraits
-`site/img/bosses/`. Which picture a boss gets (`js/bossart.js`): `bossImages` in `config.js` (`{ "Boss name": "img/bosses/file.jpg" }`) → the built-in list of The Venomous Abyss bosses → `img/bosses/<name>.jpg` (lower case, no accents or punctuation, spaces → `-`, e.g. `kithix.jpg`). Without a picture the first letter of the boss is shown.
+`site/img/bosses/`. Which picture a boss gets (`js/bossart.js`): `bossImages` in `config.js` (`{ "Boss name": "img/bosses/file.jpg" }`) → the built-in list of The Venomous Abyss bosses (all ten, Nymrissa and Kith'ix included). Only those files are requested; any other boss gets its first letter in a round badge, so there are no failed (404) requests. For a new tier: add the pictures and list them in `bossImages`.
 
 ## Officer view / raider view
 Raiders only see the pages in `access.raiderPages` (default Overview, Calendar, Groups, Logs); officers see everything.
@@ -116,6 +116,43 @@ This hides pages; it does not protect data. The dashboard still reads the whole 
 - **"Buffs covered" cell:** in the Monday / Wednesday tabs that cell shows a date (Sheets turned "7/10" into 7 October). The dashboard does not use it and counts the ✅ itself. To fix the sheet, format that cell as plain text.
 - **Boss progress:** the tab says it was last refreshed on 18/12 and that older reports are still being read; the Logs page shows that note.
 - **Not on the dashboard:** spec of main characters (the Roster tab only has class and role; alts have a Spec column), Discord IDs, top-performer parses.
+
+## Settings in config.js (besides the sheet)
+
+| Setting | What it does |
+|---|---|
+| `raidTimes` | `{ monday: "20:00-23:00", wednesday: "20:00-23:00" }` in the sheet's time zone. Drives the **Next raid in 2d 4h** countdown on the Overview (during the raid: *Raid in progress · ends in …*). **The values in the file are an example — set your real times.** Without a time for a night, the Overview shows "in N days". |
+| `emblem` | Guild emblem in the header and the browser tab (`img/emblem.webp`). Empty = first letter of `guildName`. |
+| `theme` | Theme folder; loaded before the first paint by `js/boot.js`, so a tier change shows no flash of the old theme. |
+| `access` | Officer view / raider view (see above). |
+| `bossImages` | Extra boss portraits (see Boss portraits). |
+
+## What's on the pages (additions)
+- **Overview:** the next-raid countdown (skipped nights are left out; the text updates every 30 seconds).
+- **Logs:** **progression curve** per boss and difficulty from the WCL data tab: the best pull of every raid night (boss health left), up to and including the first kill, with the pulls per night as bars. Defaults to the Mythic boss you are working on; pick another in the list.
+- **Attendance:** per raider a **streak** (▲ attended / ▼ missed the last N nights) and a **trend** sparkline (attendance over the last 3 nights, night by night); a **Trials** panel (join date and attendance since joining, from the Roster tab's Trial / JoinDate columns); and, **in the officer view only**, an **At risk · below 60%** list (needs 3+ raid nights in the window).
+- **Header:** emblem; *Sheet updated 12 min ago* (hover for the exact time); the header shrinks to one line when you scroll down.
+- While the first read runs you see a skeleton of the page instead of an empty screen.
+
+## Security header
+`index.html` has a Content-Security-Policy: scripts, styles, images and data only from this site, plus `https://sheets.googleapis.com` for the sheet. If you ever set `apiBase` in `config.js`, add that address to `connect-src` in `index.html`. External links (Raider.IO, Warcraft Logs, CD plans) still open normally.
+
+## Code layout
+```
+site/index.html          page + CSP + skeleton
+site/config.js           settings (the only file you normally edit)
+site/js/boot.js          theme stylesheet before the first paint
+site/js/model.js         turns the sheet's tabs into data (no drawing)
+site/js/sheet.js         the one read of the sheet (Google Sheets API, GET only)
+site/js/bossart.js       boss portraits
+site/js/app/core.js      config, state, templating, helpers, shared UI      ┐
+site/js/app/pages/*.js   one module per page (overview, calendar, roster,   │ ES modules, no build step
+                         attendance, groups, logs)                          │
+site/js/app/main.js      shell, loading, events, refresh, add-on hooks      ┘
+site/js/bosses.js        add-on: portraits on the boss buttons
+site/js/bossinfo.js      add-on: boss info card
+```
+The modules need the site to be served over http(s) (GitHub Pages, or `python -m http.server` in `site/` for a local test); opening `index.html` as a file does not work.
 
 ## Changing the raid theme
 Copy `site/themes/venomous-abyss/` to a new folder, replace `header.jpg` and `background.jpg`, adjust the colours in `theme.css` and the names in `theme.json`, and set `theme` in `config.js`.
@@ -143,6 +180,7 @@ Copy `site/themes/venomous-abyss/` to a new folder, replace `header.jpg` and `ba
 ## What was tested
 - The page code against a **mock** of the Google Sheets API that answers with your workbook's real data in the API's format: every page, the filters, error messages (private sheet, bad key, wrong sheet id, API off, no network), a renamed tab, phone width, and a check that only `GET` requests are made and the Discord ID columns are never requested.
 - The parsers against the exact values in your exported workbook (counts, roster, attendance, calendar, groups, boss progress).
+- Against the mock and in demo mode, with the Content-Security-Policy active: the countdown, relative time, SVG role icons, emblem, collapsing header, progression curve (boss list, kill mark), sparklines, streaks, trials, at-risk list, no failed requests and no CSP violations.
 - Against the mock as well: one request per read including Alts and Boss info; the boss info card (tips, mechanics, progress, CD plan per night, loose name matching); a missing Boss info tab (fallback once, one request on the next reads, no yellow bar); a failing ⟳ (dashboard stays, message shown); the automatic refresh while typing in the roster search (focus and cursor kept); officer / raider view; the `?v=` cache busting; demo mode.
 - **Not tested:** the real Google Sheets API with your sheet and key. The request format follows Google's documented API, but the first run on your side is the real proof; if a message appears that is not in the table above, send it to me.
 
