@@ -14,7 +14,7 @@
   const SPANS = [
     ["monday", "A:J"], ["wednesday", "A:J"], ["attendance", "A:AZ"], ["calendar", "A:J"], ["skip", "A:B"],
     ["mondayGroups", "A:I"], ["wednesdayGroups", "A:I"], ["bossProgress", "A:E"], ["wcl", "A:K"],
-    ["roster", "A:A"], ["roster", "C:G"], ["alts", "A:G", true], ["bossInfo", "A:L", true],
+    ["roster", "A:A"], ["roster", "C:H"], ["alts", "A:G", true], ["bossInfo", "A:L", true],
   ];
 
   // Optional tabs that turned out not to exist. Google refuses a whole batch when one tab is missing, so these are left out

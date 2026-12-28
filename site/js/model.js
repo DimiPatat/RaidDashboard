@@ -268,6 +268,9 @@
   // ───────────────────────── Roster tab ─────────────────────────
   function parseRoster(rows) {
     const out = [];
+    const head = ((rows || [])[0] || []).map(c => str(c).toLowerCase());
+    let iRealm = head.findIndex(h => h === "realm" || h === "server");
+    if (iRealm < 0) iRealm = 7;
     (rows || []).slice(1).forEach(row => {
       const name = str(row[0]);
       if (!name) return;
@@ -279,7 +282,8 @@
         role: roleOf(row[4]),
         trial: /trial/i.test(str(row[5])),
         joined: dateCellKey(row[6]),
-        lastSignup: null,
+        realm: str(row[iRealm]),
+        lastSignup: null,,
         alts: [],
       });
     });
