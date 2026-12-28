@@ -1,9 +1,9 @@
 // Dashboard settings. This is the only file you normally edit.
 window.DASHBOARD_CONFIG = {
-  // ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-  // │ KEEP THE sheetId AND apiKey FROM YOUR CURRENT config.js. They are empty in this copy,    │
-  // │ because I do not have your values. With them empty the site shows the demo data.         │
-  // └──────────────────────────────────────────────────────────────────────────────────────────┘
+  // sheetId and apiKey are visible to anyone who opens this site: that is how a GitHub Pages site reads Google Sheets.
+  // So the key must be restricted in Google Cloud → APIs & Services → Credentials → your key:
+  //   Application restrictions → Websites → https://dimipatat.github.io/*   ·   API restrictions → Google Sheets API only.
+  // Leave both empty to see the demo data.
   sheetId: "1HyO4ieI0qq5YwId6lFSjRZEUKKfjZU1q5FFE_spi7UI",   // the long text between /d/ and /edit in the sheet's address
   apiKey: "AIzaSyAvuDoCwUdp6otEXvuqzjybhrG7GlKCDYo",    // a Google API key that may only use the Google Sheets API (see README)
 
@@ -20,7 +20,7 @@ window.DASHBOARD_CONFIG = {
   countUpcomingNights: false,
 
   // Officer view / raider view. Officers open the site once with ?officer=YOUR-KEY; raiders only see raiderPages.
-  // officerKeyHash = SHA-256 of your officer key (lower-case hex). Empty = everybody sees every page.
+  // officerKeyHash = SHA-256 of your officer key (lower-case hex), never the key itself. Empty = everybody sees every page.
   // Pages: "overview", "calendar", "roster", "attendance", "groups", "logs"
   access: {
     officerKeyHash: "288bd77372770e1314587bc2a6dea395d2d8b1b3230c2bc67204180ea9ee4e2b",
@@ -30,6 +30,7 @@ window.DASHBOARD_CONFIG = {
   tabs: {
     monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
     mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster",
+    alts: "Alts", bossInfo: "Boss info",   // optional tabs: no warning when they do not exist
   },
 
   // Raider.IO links on the Roster page: https://raider.io/characters/<region>/<realm>/<character>

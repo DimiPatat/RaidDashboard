@@ -1,11 +1,11 @@
 /* Boss info card on the Groups page.
  *
- * Add-on: it does not change app.js. When the boss buttons of the Groups page are on screen, it puts one card under them
- * for the selected boss: portrait, progress per difficulty (Boss progress tab), links (guide, video, healer CD plan for
- * the selected raid night) and short tips per role + key mechanics (Boss info tab).
+ * Add-on: app.js calls it after every redraw (RaidApp.onRender). Under the boss buttons it puts one card for the selected
+ * boss: portrait (js/bossart.js), progress per difficulty (Boss progress tab), links (guide, video, healer CD plan for the
+ * selected raid night) and short tips per role + key mechanics (Boss info tab).
  *
- * Read only: it sends two GET requests to the Google Sheets API ('Boss info'!A:L and 'Boss progress'!A:E), when the
- * page opens, when ⟳ is pressed and every refreshMinutes. It never writes anything.
+ * Read only, and no requests of its own: both tabs come with the dashboard's single read of the sheet (js/sheet.js) and
+ * Boss progress is the same data the Logs page shows (js/model.js parses it once).
  *
  * Boss info tab (row 1 = headers, columns found by name, any order; empty cells are simply not shown):
  *   Boss | Guide | Video | CD plan Mon | CD plan Wed | CD plan | Tanks | Healers | DPS | Mechanics | Notes
@@ -19,15 +19,12 @@
 (function () {
   "use strict";
 
-  const C = window.DASHBOARD_CONFIG || {};
-  const TABS = Object.assign({ bossInfo: "Boss info", bossProgress: "Boss progress" }, C.tabs || {});
-  const params = new URLSearchParams(location.search);
-  const DEMO = !!C.demo || params.has("demo") || !C.sheetId || !C.apiKey;
-  const DIR = "img/bosses/";
+  const App = window.RaidApp, Art = window.RaidBossArt;
+  if (!App || !Art) { console.error("bossinfo.js: load it after js/bossart.js and js/app.js"); return; }
+  const TAB = (App.config.tabs && App.config.tabs.bossInfo) || "Boss info";
 
   // ───────── names ─────────
-  const fold = t => String(t == null ? "" : t).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/['’`´]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const fold = Art.fold;
   const core = t => fold(t).replace(/^the /, "");
 
   function distance(a, b) { // Levenshtein, small strings only
@@ -51,47 +48,14 @@
     return best;
   }
 
-  // ───────── portrait (same rules as js/bosses.js) ─────────
-  const BUILTIN = [
-    [/\bnekzali\b|\bsoulcoiler\b/, "nekzali.jpg"],
-    [/\bentombed\b|\bsentinels?\b/, "entombed-sentinels.jpg"],
-    [/\bexplorers?\b/, "lost-explorers.jpg"],
-    [/\bvashnik\b/, "vashnik.jpg"],
-    [/\bsszorak\b/, "sszorak.jpg"],
-    [/\btwin ?fangs?\b|\bvexhul\b|\bithraz\b/, "twin-fangs.jpg"],
-    [/\bcoiled alt[ae]r\b|\bzuljan\b|\bmalacrass\b/, "coiled-altar.jpg"],
-    [/\bula ?tek\b/, "ulatek.jpg"],
-  ];
-  const overrides = new Map(Object.keys(C.bossImages || {}).map(k => [fold(k), String(C.bossImages[k])]));
-  function pictureFor(name) {
-    const key = fold(name);
-    if (!key) return null;
-    let src = overrides.get(key);
-    if (!src) { const hit = BUILTIN.find(([re]) => re.test(key)); if (hit) src = DIR + hit[1]; }
-    return src || DIR + key.replace(/ /g, "-") + ".jpg";
-  }
-
   // ───────── links: only absolute https:// addresses ─────────
   function safeUrl(text) {
-    const t = String(text || "").trim();
+    const t = String(text == null ? "" : text).trim();
     if (!t) return null;
     try { const u = new URL(t); return u.protocol === "https:" ? u.href : null; } catch (e) { return null; }
   }
 
-  // ───────── reading the sheet ─────────
-  const data = { info: [], progress: [], infoState: DEMO ? "demo" : "loading", progressState: DEMO ? "demo" : "loading" };
-
-  async function getRange(tab, span) {
-    const base = (C.apiBase || "https://sheets.googleapis.com").replace(/\/+$/, "");
-    const range = encodeURIComponent(`'${String(tab).replace(/'/g, "''")}'!${span}`);
-    const url = `${base}/v4/spreadsheets/${encodeURIComponent(C.sheetId)}/values/${range}` +
-      `?key=${encodeURIComponent(C.apiKey)}&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`;
-    const res = await fetch(url, { method: "GET", cache: "no-store" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const body = await res.json();
-    return body.values || [];
-  }
-
+  // ───────── Boss info tab ─────────
   const HEAD = {
     boss: ["boss", "name", "boss name"],
     guide: ["guide", "mythic trap", "mythictrap", "strategy"],
@@ -103,10 +67,10 @@
     mechanics: ["mechanics", "key mechanics"], notes: ["notes", "note", "raid lead", "rl notes"],
   };
   function parseInfo(rows) {
-    if (!rows.length) return [];
+    if (!rows || !rows.length) return [];
     const hdr = rows[0].map(fold);
     const col = {};
-    Object.keys(HEAD).forEach(k => { const i = hdr.findIndex(h => HEAD[k].indexOf(h) >= 0); col[k] = i; });
+    Object.keys(HEAD).forEach(k => { col[k] = hdr.findIndex(h => HEAD[k].indexOf(h) >= 0); });
     if (col.boss < 0) col.boss = 0;
     const get = (row, k) => (col[k] >= 0 ? String(row[col[k]] == null ? "" : row[col[k]]).trim() : "");
     const lines = t => t.split(/\r?\n/).map(s => s.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
@@ -119,44 +83,32 @@
       notes: lines(get(row, "notes")),
     })).filter(r => r.name);
   }
-  // Boss progress: one table per tier, header row "Boss | Normal | Heroic | Mythic | Last pull", one row per boss
-  function cellState(text) {
-    const t = String(text || "").trim();
-    if (!t || /^[—–-]$/.test(t)) return { state: "none", text: "—" };
-    const pulls = (t.match(/(\d+)\s+pulls?/i) || [])[1];
-    const best = (t.match(/best\s+([\d.,]+)\s*%/i) || [])[1];
-    const date = (t.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/) || []);
-    if (best) return { state: "progress", text: `${best}% left${pulls ? " · " + pulls + " pulls" : ""}` };
-    if (/✅|kill/i.test(t) || date[0]) return { state: "killed", text: `${date[0] ? date[1].padStart(2, "0") + "/" + date[2].padStart(2, "0") : "killed"}${pulls ? " · " + pulls + " pulls" : ""}` };
-    return { state: "none", text: t };
-  }
-  function parseProgress(rows) {
-    const out = [];
-    let inTable = false, tier = "";
-    rows.forEach(row => {
-      const a = String(row[0] == null ? "" : row[0]).trim();
-      if (/\bN\s*\d+\/\d+/.test(row.join(" "))) { tier = a; inTable = false; return; }
-      if (fold(a) === "boss" && fold(row[1]) === "normal") { inTable = true; return; }
-      if (!a) { inTable = false; return; }
-      if (inTable) out.push({ name: a, tier, normal: cellState(row[1]), heroic: cellState(row[2]), mythic: cellState(row[3]), lastPull: String(row[4] || "").trim() });
-    });
-    return out;
-  }
 
-  let loading = null;
-  function load() {
-    if (DEMO) return Promise.resolve();
-    if (loading) return loading;
-    loading = Promise.all([
-      getRange(TABS.bossInfo, "A:L").then(r => { data.info = parseInfo(r); data.infoState = "ok"; })
-        .catch(() => { data.info = []; data.infoState = "missing"; }),
-      getRange(TABS.bossProgress, "A:E").then(r => { data.progress = parseProgress(r); data.progressState = "ok"; })
-        .catch(() => { data.progress = []; data.progressState = "missing"; }),
-    ]).then(() => { loading = null; redraw(); });
-    return loading;
+  // parsed once per read of the sheet
+  const cache = new WeakMap();
+  function dataFor(model) {
+    if (cache.has(model)) return cache.get(model);
+    const bi = model.bossInfo || { found: false, rows: [] };
+    const P = model.logs && model.logs.progress;
+    const d = {
+      found: !!bi.found,
+      info: parseInfo(bi.rows),
+      progress: P ? P.tiers.flatMap(t => t.bosses.map(b => Object.assign({ tier: t.name }, b))) : [],
+    };
+    cache.set(model, d);
+    return d;
   }
 
   // ───────── drawing (DOM nodes only; text from the sheet is never parsed as HTML) ─────────
+  const dm = key => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
+  const dmy = key => `${dm(key)}/${key.slice(0, 4)}`;
+  function cellText(c) { // a cell of the Boss progress tab as parsed by js/model.js
+    const pulls = c.pulls != null ? ` · ${c.pulls} pull${c.pulls === 1 ? "" : "s"}` : "";
+    if (c.state === "killed") return { icon: "✅ ", text: (c.date ? dm(c.date) : "killed") + pulls, title: "killed " };
+    if (c.state === "progress") return { icon: "⚔️ ", text: `${c.best}% left${pulls}`, title: "in progress, " };
+    return { icon: "", text: "—", title: "" };
+  }
+
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -171,48 +123,36 @@
   }
   const NIGHT_LABEL = { monday: "Monday", wednesday: "Wednesday" };
 
-  function buildCard(bossName, night) {
-    const info = match(data.info, bossName);
-    const prog = match(data.progress, bossName);
+  function buildCard(d, bossName, night) {
+    const info = match(d.info, bossName);
+    const prog = match(d.progress, bossName);
     const title = (prog && prog.name) || (info && info.name) || bossName;
 
     const card = el("section", "panel bossinfo");
     card.id = "boss-info";
-    card.dataset.key = night + "|" + bossName + "|" + data.infoState + data.progressState;
     card.setAttribute("aria-label", "Boss info: " + title);
-
-    // portrait
-    const pic = el("div", "bi-pic");
-    const src = pictureFor(title) || pictureFor(bossName);
-    if (src) {
-      const img = el("img"); img.alt = ""; img.src = src; img.width = 112; img.height = 112;
-      img.addEventListener("error", () => { pic.textContent = title.replace(/^the\s+/i, "").charAt(0).toUpperCase(); pic.classList.add("fallback"); });
-      pic.appendChild(img);
-    }
-    card.appendChild(pic);
+    card.appendChild(Art.portrait(title, { tag: "div", cls: "bi-pic", size: 112 }));
 
     const body = el("div", "bi-body");
     const head = el("div", "bi-head");
-    const h = el("h2", "", title);
-    head.appendChild(h);
-    if (prog && prog.tier) head.appendChild(el("span", "muted small", prog.tier.replace(/\s{2,}.*$/, "")));
+    head.appendChild(el("h2", "", title));
+    if (prog && prog.tier) head.appendChild(el("span", "muted small", prog.tier));
     body.appendChild(head);
 
-    // progress pills
     if (prog) {
       const pills = el("div", "bi-prog");
       [["N", "Normal", prog.normal], ["H", "Heroic", prog.heroic], ["M", "Mythic", prog.mythic]].forEach(([s, l, c]) => {
-        const p = el("span", "kc " + c.state);
-        p.title = l + ": " + (c.state === "killed" ? "killed " : c.state === "progress" ? "in progress, " : "") + c.text;
+        const t = cellText(c || { state: "none" });
+        const p = el("span", "kc " + ((c && c.state) || "none"));
+        p.title = l + ": " + t.title + t.text;
         p.appendChild(el("b", "", s + " "));
-        p.appendChild(document.createTextNode((c.state === "killed" ? "✅ " : c.state === "progress" ? "⚔️ " : "") + c.text));
+        p.appendChild(document.createTextNode(t.icon + t.text));
         pills.appendChild(p);
       });
-      if (prog.lastPull) pills.appendChild(el("span", "muted small", "last pull " + prog.lastPull));
+      if (prog.lastPull) pills.appendChild(el("span", "muted small", "last pull " + dmy(prog.lastPull)));
       body.appendChild(pills);
     }
 
-    // buttons
     const btns = el("div", "bi-links");
     const cd = info && (info.cd[night] || info.cd.any);
     if (cd) btns.appendChild(link(cd, "bi-btn cd", "💚 Healer CD plan ↗", `Healer cooldown plan for ${title} (${NIGHT_LABEL[night] || night})`));
@@ -221,7 +161,6 @@
     if (info && info.video) btns.appendChild(link(info.video, "bi-btn", "▶ Video ↗", "Video guide for " + title));
     if (btns.childNodes.length) body.appendChild(btns);
 
-    // tips per role
     if (info) {
       const roles = [["🛡️ Tanks", info.tanks], ["💚 Healers", info.healers], ["⚔️ DPS", info.dps]].filter(r => r[1].length);
       if (roles.length) {
@@ -249,47 +188,31 @@
       }
     }
 
-    // nothing (yet) for this boss
     let hint = "";
-    if (data.infoState === "demo") hint = "Demo data: the boss info is read from the Boss info tab of the real sheet.";
-    else if (data.infoState === "loading") hint = "Reading the Boss info tab…";
-    else if (data.infoState === "missing") hint = `No "${TABS.bossInfo}" tab found in the sheet: add it to show tactics and the CD plan button.`;
-    else if (!info) hint = `No row for this boss in the ${TABS.bossInfo} tab yet (name in the Groups tab: "${bossName}").`;
+    if (!d.found) hint = App.demo
+      ? "Demo data: the tactics and the CD plan button come from the Boss info tab of the real sheet."
+      : `No "${TAB}" tab found in the sheet: add it to show tactics and the CD plan button (then reload the page).`;
+    else if (!info) hint = `No row for this boss in the ${TAB} tab yet (name in the Groups tab: "${bossName}").`;
     if (hint) body.appendChild(el("p", "muted small bi-hint", hint));
 
     card.appendChild(body);
     return card;
   }
 
-  // ───────── placing the card ─────────
-  function selected() {
-    const btn = document.querySelector('.tabs .tab[data-act="boss"].on');
-    if (!btn) return null;
-    const bn = btn.querySelector(".bn");
-    const name = (bn ? bn.textContent : btn.textContent).trim();
-    const nb = document.querySelector('[data-act="night"].on');
-    return { tabs: btn.closest(".tabs"), name, night: nb ? nb.dataset.v : "monday" };
-  }
-  function place() {
-    const s = selected();
+  // ───────── placing the card (after every redraw of the Groups page) ─────────
+  function place(app) {
+    if (app.page !== "groups" || !app.model) return;
+    const first = document.querySelector('#page .tabs .tab[data-act="boss"]');
+    if (!first) return;
+    const n = app.model.nights[app.night];
+    const bosses = n && n.groups ? n.groups.bosses : [];
+    if (!bosses.length) return;
+    const boss = bosses[Math.min(app.bossIndex, bosses.length - 1)];
     const old = document.getElementById("boss-info");
-    if (!s || !s.name) { if (old) old.remove(); return; }
-    const key = s.night + "|" + s.name + "|" + data.infoState + data.progressState;
-    if (old && old.dataset.key === key && old.previousElementSibling === s.tabs) return;
     if (old) old.remove();
-    s.tabs.insertAdjacentElement("afterend", buildCard(s.name, s.night));
+    first.closest(".tabs").insertAdjacentElement("afterend", buildCard(dataFor(app.model), boss.name, app.night));
   }
-  function redraw() { const old = document.getElementById("boss-info"); if (old) old.remove(); place(); }
 
-  function start() {
-    place();
-    new MutationObserver(place).observe(document.body, { childList: true, subtree: true });
-    load();
-    document.addEventListener("click", e => { if (e.target.closest('[data-act="reload"]')) setTimeout(load, 0); });
-    const every = Number(C.refreshMinutes == null ? 10 : C.refreshMinutes);
-    if (every > 0 && !DEMO) setInterval(() => { if (!document.hidden) load(); }, every * 60000);
-  }
-  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
-
-  window.RaidBossInfo = { match, parseInfo, parseProgress, cellState, safeUrl }; // for testing
+  App.onRender(place);
+  window.RaidBossInfo = { match, parseInfo, safeUrl }; // for testing
 })();

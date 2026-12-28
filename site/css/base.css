@@ -255,5 +255,15 @@ tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255
 .nm .chev, .nm .chev-gap { align-self: center; }
 #roster-table .tbl thead th:nth-child(5) { min-width: 78px; }   /* "Main Char Role" on two lines, not three */
 
-/* Officer view badge in the header (see "access" in config.js) */
+/* Header: status pills (+ officer view badge) */
+#status-info { display: contents; }
 .upd.officer { border-color: var(--accent-2); color: var(--accent-2); }
+/* ⟳ spins while the sheet is being read */
+.icon-btn.spin { animation: spin .9s linear infinite; cursor: progress; border-color: var(--accent); }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* toast: "Sheet read again" / "Refresh failed, showing the data read at …" */
+.toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: min(420px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 10px;
+  background: rgba(4, 12, 8, .95); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0, 0, 0, .55); font-size: 13px; }
+.toast.good { border-color: var(--good); }
+.toast.bad { border-color: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .icon-btn.spin { animation: none; opacity: .6; } }

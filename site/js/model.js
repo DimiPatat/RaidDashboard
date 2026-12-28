@@ -20,7 +20,7 @@
   const NIGHT_BY_ABBR = { mon: "monday", wed: "wednesday" };
   const DEFAULT_TAB_NAMES = {
     monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
-    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts", bossInfo: "Boss info",
   };
 
   // ───────────────────────── small helpers ─────────────────────────
@@ -505,6 +505,8 @@
       skip: { dates: Array.from(skip.keys).sort(), notes: skip.notes },
       calendarTabRefreshed: calTab.refreshed,
       logs: { progress, reports },
+      // Boss info tab (optional): raw rows, parsed by js/bossinfo.js. found = the tab exists in the sheet.
+      bossInfo: { found: Object.prototype.hasOwnProperty.call(tabs, N.bossInfo), rows: tabs[N.bossInfo] || [] },
       missingTabs: missing,
       warnings,
       tabsPresent: Object.keys(tabs).filter(has),

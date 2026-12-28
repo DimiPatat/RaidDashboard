@@ -1,7 +1,8 @@
 /* Raid dashboard — reads the Google Sheet. Read only: this file only ever sends GET requests.
  *
  * Uses the Google Sheets API (v4, values:batchGet) with a browser API key. The spreadsheet has to be shared as
- * "Anyone with the link → Viewer". One request fetches all tabs the dashboard shows.
+ * "Anyone with the link → Viewer". One request fetches all tabs the dashboard shows, the add-ons included
+ * (js/bosses.js and js/bossinfo.js read nothing themselves).
  *
  * The Discord ID columns (Roster column B, column J of the Groups tabs) are never requested.
  */
@@ -13,8 +14,13 @@
   const SPANS = [
     ["monday", "A:J"], ["wednesday", "A:J"], ["attendance", "A:AZ"], ["calendar", "A:J"], ["skip", "A:B"],
     ["mondayGroups", "A:I"], ["wednesdayGroups", "A:I"], ["bossProgress", "A:E"], ["wcl", "A:K"],
-    ["roster", "A:A"], ["roster", "C:G"], ["alts", "A:G", true],
+    ["roster", "A:A"], ["roster", "C:G"], ["alts", "A:G", true], ["bossInfo", "A:L", true],
   ];
+
+  // Optional tabs that turned out not to exist. Google refuses a whole batch when one tab is missing, so these are left out
+  // of the next reads (otherwise every refresh would cost a failed batch plus one request per tab). Reload the page after
+  // adding such a tab to the sheet.
+  const absent = new Set();
 
   const q = name => `'${String(name).replace(/'/g, "''")}'`;
 
@@ -54,14 +60,16 @@
     const base = (cfg.apiBase || "https://sheets.googleapis.com").replace(/\/+$/, "");
     const id = encodeURIComponent(cfg.sheetId);
     const common = `key=${encodeURIComponent(cfg.apiKey)}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&majorDimension=ROWS`;
-    const wanted = SPANS.map(([key, span, optional]) => ({ key, optional: !!optional, name: cfg.tabs[key], range: `${q(cfg.tabs[key])}!${span}` }));
+    const wanted = SPANS
+      .filter(([key, , optional]) => cfg.tabs[key] && !(optional && absent.has(cfg.tabs[key])))
+      .map(([key, span, optional]) => ({ key, optional: !!optional, name: cfg.tabs[key], range: `${q(cfg.tabs[key])}!${span}` }));
 
     const assemble = (results) => {
       const tabs = {}, missing = [];
       const parts = {};
       wanted.forEach((w, i) => {
         const r = results[i];
-        if (r === null) { if (!w.optional && !missing.includes(w.name)) missing.push(w.name); return; }
+        if (r === null) { if (w.optional) absent.add(w.name); else if (!missing.includes(w.name)) missing.push(w.name); return; }
         (parts[w.key] = parts[w.key] || []).push(r);
       });
       Object.keys(parts).forEach(key => {

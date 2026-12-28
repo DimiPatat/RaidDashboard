@@ -8,7 +8,7 @@
   // ───────────────────────── config ─────────────────────────
   const DEFAULT_TABS = {
     monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
-    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster", alts: "Alts", bossInfo: "Boss info",
   };
   const C = window.DASHBOARD_CONFIG || {};
   const CFG = Object.assign(
@@ -27,6 +27,9 @@
   const M = window.RaidModel;
   const params = new URLSearchParams(location.search);
   const DEMO = CFG.demo || params.has("demo") || !CFG.sheetId || !CFG.apiKey;
+  // Build stamp written into index.html by the deploy workflow (cache busting); "" when the site runs without that step.
+  const BUILD = (() => { const m = document.querySelector('meta[name="build"]'); const v = m ? m.content : ""; return /^[\w.-]+$/.test(v) && v !== "__BUILD__" ? v : ""; })();
+  const withV = path => (BUILD ? `${path}?v=${BUILD}` : path);
 
   // ───────────────────────── access: officer view / raider view ─────────────────────────
   // Officers open the site once with ?officer=KEY (or #/page?officer=KEY). The key is checked against the SHA-256 hash in
@@ -36,7 +39,7 @@
   const ACCESS = Object.assign({ officerKeyHash: "", raiderPages: ["overview", "calendar", "groups", "logs"] }, C.access || {});
   const LS_OFFICER = "raidDashboard.officerKey";
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked / private mode */ } };
   async function sha256Hex(text) {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
@@ -98,6 +101,8 @@
     openAlts: new Set(),      // raiders whose alt list is expanded in the Roster table
     themeInfo: null,
     officer: true, accessOn: false, badKey: false, // see "access" above
+    loading: false,   // a read of the sheet is running (⟳ spins)
+    loadedAt: null,   // when the data on screen was read (ms)
   };
 
   // ───────────────────── safe HTML templating ─────────────────────
@@ -619,41 +624,106 @@
   // ───────────────────────── shell / rendering ─────────────────────────
   const PAGE_FN = { overview: pageOverview, calendar: pageCalendar, roster: pageRoster, attendance: pageAttendance, groups: pageGroups, logs: pageLogs };
 
+  // The shell (header, menu, footer) is drawn once. After that only its parts are updated, so a refresh never throws away
+  // what the user is doing (typing in the search box, scroll position, focus).
   function renderShell() {
-    const s = S();
     const guild = CFG.guildName || "Raid dashboard";
     const t = state.themeInfo || {};
-    const r = s.refreshed;
-    const stale = r && !state.demo && s.now - r.ms > 26 * 3600 * 1000;
     document.title = `${guild} · Raid dashboard`;
     document.getElementById("app").innerHTML = html`
       <header class="hero"><div class="hero-in">
         <div class="brand"><div class="logo">${guild.slice(0, 1)}</div><div><h1>${guild}</h1><div class="sub">Raid dashboard</div></div></div>
         <div class="tier"><div class="tier-s">${t.season || ""}</div><div class="tier-n">${t.name || ""}</div><div class="tier-l">${t.location || ""}</div></div>
-        <div class="status">
-          ${r ? html`<span class="upd ${stale ? "stale" : ""}" title="When the sheet last refreshed its Monday / Wednesday / Attendance tabs">Sheet updated: ${r.label}</span>` : ""}
-          ${state.accessOn && state.officer ? html`<span class="upd officer" title="This browser sees every page. ?officer=off switches back to the raider view.">🔑 Officer view</span><button type="button" class="icon-btn" data-act="logout" title="Switch this browser to the raider view" aria-label="Switch this browser to the raider view">⏏</button>` : ""}
+        <div class="status"><span id="status-info"></span>
           <button type="button" class="icon-btn" data-act="reload" title="Read the sheet again" aria-label="Read the sheet again">⟳</button>
         </div></div></header>
       <div class="shell">
-        <nav class="side" aria-label="Pages">${visiblePages().map(([id, label, ic]) => html`<a href="#/${id}" class="${state.page === id ? "on" : ""}"><span>${ic}</span>${label}</a>`)}</nav>
-        <main id="view" tabindex="-1">
-          ${state.badKey ? html`<div class="banner warn">The officer key in the address is not correct, so you see the raider view.</div>` : ""}
-          ${state.demo ? html`<div class="banner demo">Demo data: an anonymised copy of the sheet (fictional names). Fill in <code>sheetId</code> and <code>apiKey</code> in <code>config.js</code> to show your own sheet.</div>` : ""}
-          ${stale ? html`<div class="banner warn">The sheet was last refreshed on ${r.label}. If that is more than a day ago, check the hourly trigger of the sheet's script.</div>` : ""}
-          ${s.missingTabs.length ? html`<div class="banner warn">Tab${s.missingTabs.length === 1 ? "" : "s"} not found in the sheet: <b>${s.missingTabs.join(", ")}</b>. Pages that use ${s.missingTabs.length === 1 ? "it" : "them"} stay empty. Check the tab names in <code>config.js</code>.</div>` : ""}
-          ${s.warnings.length ? html`<div class="banner warn">Some data could not be read: ${s.warnings.join(" · ")}</div>` : ""}
-          <div id="page"></div></main>
+        <nav class="side" id="nav" aria-label="Pages"></nav>
+        <main id="view" tabindex="-1"><div id="banners"></div><div id="page"></div></main>
       </div>
-      <footer class="foot">Read-only view of the guild Google Sheet. Theme artwork: Visual in this file was generated with Microsoft Copilot.</footer>`.s;
-    renderPage();
+      <footer class="foot">Read-only view of the guild Google Sheet. Theme artwork: Visual in this file was generated with Microsoft Copilot.</footer>
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>`.s;
+    setSpinning(state.loading);
   }
 
-  function renderPage() {
+  function renderStatus() {
+    const el = document.getElementById("status-info");
+    if (!el) return;
+    const s = S(), r = s.refreshed;
+    const stale = r && !state.demo && s.now - r.ms > 26 * 3600 * 1000;
+    el.innerHTML = html`
+      ${r ? html`<span class="upd ${stale ? "stale" : ""}" title="When the sheet last refreshed its Monday / Wednesday / Attendance tabs. Read by this page at ${clock(state.loadedAt)}.">Sheet updated: ${r.label}</span>` : ""}
+      ${state.accessOn && state.officer ? html`<span class="upd officer" title="This browser sees every page. ?officer=off switches back to the raider view.">🔑 Officer view</span><button type="button" class="icon-btn" data-act="logout" title="Switch this browser to the raider view" aria-label="Switch this browser to the raider view">⏏</button>` : ""}`.s;
+  }
+
+  function renderBanners() {
+    const el = document.getElementById("banners");
+    if (!el) return;
+    const s = S(), r = s.refreshed;
+    const stale = r && !state.demo && s.now - r.ms > 26 * 3600 * 1000;
+    el.innerHTML = html`
+      ${state.badKey ? html`<div class="banner warn">The officer key in the address is not correct, so you see the raider view.</div>` : ""}
+      ${state.demo ? html`<div class="banner demo">Demo data: an anonymised copy of the sheet (fictional names). Fill in <code>sheetId</code> and <code>apiKey</code> in <code>config.js</code> to show your own sheet.</div>` : ""}
+      ${stale ? html`<div class="banner warn">The sheet was last refreshed on ${r.label}. If that is more than a day ago, check the hourly trigger of the sheet's script.</div>` : ""}
+      ${s.missingTabs.length ? html`<div class="banner warn">Tab${s.missingTabs.length === 1 ? "" : "s"} not found in the sheet: <b>${s.missingTabs.join(", ")}</b>. Pages that use ${s.missingTabs.length === 1 ? "it" : "them"} stay empty. Check the tab names in <code>config.js</code>.</div>` : ""}
+      ${s.warnings.length ? html`<div class="banner warn">Some data could not be read: ${s.warnings.join(" · ")}</div>` : ""}`.s;
+  }
+
+  function renderNav() {
+    const el = document.getElementById("nav");
+    if (el) el.innerHTML = html`${visiblePages().map(([id, label, ic]) => html`<a href="#/${id}" class="${state.page === id ? "on" : ""}" ${state.page === id ? html`aria-current="page"` : ""}><span>${ic}</span>${label}</a>`)}`.s;
+  }
+
+  // keep = true: a background refresh. Scroll position and the focused field (with its cursor) survive the redraw.
+  function renderPage(opts) {
     const el = document.getElementById("page");
     if (!el) return;
+    const keep = !!(opts && opts.keep);
+    const a = document.activeElement;
+    const focus = keep && a && a.id && el.contains(a)
+      ? { id: a.id, start: typeof a.selectionStart === "number" ? a.selectionStart : null, end: typeof a.selectionEnd === "number" ? a.selectionEnd : null }
+      : null;
+    const y = window.scrollY;
     try { el.innerHTML = PAGE_FN[state.page]().s; }
     catch (err) { console.error(err); el.innerHTML = html`<div class="panel empty">Something in this page could not be drawn (${err.message}).</div>`.s; }
+    runHooks();
+    if (keep) {
+      if (focus) {
+        const f = document.getElementById(focus.id);
+        if (f) { f.focus({ preventScroll: true }); if (focus.start !== null && f.setSelectionRange) try { f.setSelectionRange(focus.start, focus.end); } catch (e) { /* not a text field */ } }
+      }
+      window.scrollTo(0, y);
+    }
+  }
+
+  // draws everything that depends on the data; the first time (or after an error screen) the shell itself too
+  function paint(keep) {
+    if (!document.getElementById("page")) renderShell();
+    renderStatus(); renderBanners(); renderNav(); renderPage({ keep });
+  }
+
+  // ───────────────────────── add-on hooks (js/bosses.js, js/bossinfo.js) ─────────────────────────
+  const hooks = [];
+  function runHooks() { hooks.forEach(fn => { try { fn(window.RaidApp); } catch (err) { console.error(err); } }); }
+
+  // ───────────────────────── ⟳ spinner + toast ─────────────────────────
+  const clock = ms => (ms ? new Intl.DateTimeFormat("en-GB", { timeZone: tz(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms)) : "–");
+  function setSpinning(on) {
+    document.querySelectorAll('.icon-btn[data-act="reload"]').forEach(b => {
+      b.classList.toggle("spin", on);
+      b.setAttribute("aria-busy", String(on));
+      b.title = on ? "Reading the sheet…" : "Read the sheet again";
+    });
+  }
+  let toastTimer = null;
+  function toast(text, kind, ms) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.className = "toast " + (kind || "");
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms || 4000);
   }
 
   function renderMessage(title, text, hints) {
@@ -678,7 +748,7 @@
 
   async function loadModel() {
     if (state.demo) {
-      const res = await fetch("data/demo.json", { cache: "no-store" });
+      const res = await fetch(withV("data/demo.json"), { cache: "no-store" });
       if (!res.ok) throw Object.assign(new Error("The demo data file is missing."), { code: "demo" });
       const bundle = await res.json();
       state.demoNow = Date.parse(bundle.now);
@@ -689,15 +759,28 @@
     return M.build(tabs, { now: Date.now(), tz: CFG.timezone, missingTabs: missing, countUpcomingNights: CFG.countUpcomingNights, tabNames: CFG.tabs });
   }
 
-  async function load() {
+  // manual = the ⟳ button / "Try again". The data on screen is only replaced when the new read succeeded.
+  async function load(manual) {
+    if (state.loading) return; // one read at a time
+    state.loading = true; setSpinning(true);
     try {
-      state.model = await loadModel();
-      route();
+      const model = await loadModel();
+      const hadPage = !!(state.model && document.getElementById("page"));
+      state.model = model; state.loadedAt = Date.now();
+      if (hadPage) paint(true); else route();
+      if (manual && hadPage) toast(`Sheet read again at ${clock(state.loadedAt)}.`, "good", 2500);
     } catch (err) {
       console.error(err);
-      if (state.model) return; // a failed background reload must not wipe a dashboard that is already showing
-      const [title, text, hints] = err.code === "demo" ? ["No data", err.message, []] : explain(err);
-      renderMessage(title, text, hints);
+      if (state.model && document.getElementById("page")) {
+        // keep showing what we have; just say that this read did not work
+        const [title] = err.code === "demo" ? [err.message] : explain(err);
+        toast(`Refresh failed (${title}). Showing the data read at ${clock(state.loadedAt)}.`, "bad", manual ? 8000 : 6000);
+      } else {
+        const [title, text, hints] = err.code === "demo" ? ["No data", err.message, []] : explain(err);
+        renderMessage(title, text, hints);
+      }
+    } finally {
+      state.loading = false; setSpinning(false);
     }
   }
 
@@ -706,7 +789,7 @@
     const ok = PAGE_FN[id] && pageAllowed(id);
     state.page = ok ? id : visiblePages()[0][0];
     if (!ok && id) history.replaceState(null, "", location.pathname + location.search + "#/" + state.page); // hidden page → first visible page
-    if (state.model) renderShell();
+    if (state.model) paint(false);
   }
 
   // ───────────────────────── events ─────────────────────────
@@ -749,7 +832,7 @@
       }
       case "sort": state.rosterSort = { key: v, dir: state.rosterSort.key === v ? -state.rosterSort.dir : 1 }; break;
       case "logout": lsSet(LS_OFFICER, null); state.officer = false; state.badKey = false; route(); return;
-      case "reload": state.model = null; load(); return;
+      case "reload": load(true); return;
       default: return;
     }
     renderPage();
@@ -773,18 +856,35 @@
     route(); window.scrollTo(0, 0);
   });
 
+  // ───────────────────────── API for the add-ons ─────────────────────────
+  // js/bosses.js and js/bossinfo.js use the data this page already read (no requests of their own) and are called after
+  // every redraw of the page.
+  window.RaidApp = {
+    get model() { return state.model; },
+    get demo() { return state.demo; },
+    get page() { return state.page; },
+    get night() { return state.night; },
+    get bossIndex() { return state.boss; },
+    config: CFG,
+    onRender(fn) {
+      if (typeof fn !== "function") return;
+      hooks.push(fn);
+      if (state.model && document.getElementById("page")) { try { fn(window.RaidApp); } catch (err) { console.error(err); } }
+    },
+  };
+
   // ───────────────────────── start ─────────────────────────
   async function start() {
     const link = document.getElementById("theme-css");
-    if (link) link.href = `themes/${encodeURIComponent(CFG.theme)}/theme.css`;
+    if (link) link.href = withV(`themes/${encodeURIComponent(CFG.theme)}/theme.css`);
     try {
-      const r = await fetch(`themes/${encodeURIComponent(CFG.theme)}/theme.json`);
+      const r = await fetch(withV(`themes/${encodeURIComponent(CFG.theme)}/theme.json`));
       if (r.ok) state.themeInfo = await r.json();
     } catch (e) { /* theme.json is optional */ }
     await resolveAccess();
     await load();
     if (CFG.refreshMinutes > 0) {
-      setInterval(() => { if (!document.hidden && state.model) load(); }, CFG.refreshMinutes * 60000);
+      setInterval(() => { if (!document.hidden && state.model) load(false); }, CFG.refreshMinutes * 60000);
     }
   }
   start();
