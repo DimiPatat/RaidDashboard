@@ -108,14 +108,8 @@ export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;"
 export const part = v => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(part).join("") : v == null || v === false ? "" : esc(v));
 export const html = (strings, ...vals) => new Raw(strings.reduce((o, s, i) => o + s + (i < vals.length ? part(vals[i]) : ""), ""));
 
-// ───────────────────────── role icons (SVG, same look on every system) ─────────────────────────
-// Plain markup without anything from the sheet; colour per role in css/base.css (.ri-tank …).
-export const ROLE_SVG = {
-  Tank: '<svg class="ri ri-tank" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2 4 5v6.2c0 5 3.4 9.3 8 10.8 4.6-1.5 8-5.8 8-10.8V5l-8-3zm0 2.2 6 2.3v4.7c0 3.9-2.5 7.4-6 8.7V4.2z"/></svg>',
-  Healer: '<svg class="ri ri-healer" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z"/></svg>',
-  Melee: '<svg class="ri ri-melee" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 2h-4.5L8.3 10.2l-1.6-1.6-1.4 1.4 2.2 2.2-3.3 3.3-1.4-.3L2 16.6 7.4 22l1.4-.8-.3-1.4 3.3-3.3 2.2 2.2 1.4-1.4-1.6-1.6L22 7.5V2h-1zM10.9 14.3l-1.2-1.2L17.3 5.5h1.2v1.2l-7.6 7.6z"/></svg>',
-  Ranged: '<svg class="ri ri-ranged" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 3c7.5 1.2 14.8 8.5 16 16M5 3l16 16"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 21 15.5 8.5"/><path fill="currentColor" d="M18.5 5.5 13 7l4 4 1.5-5.5z"/></svg>',
-};
+// ───────────────────────── role icons (emoji) ─────────────────────────
+export const ROLE_SVG = { Tank: "🛡️", Healer: "💚", Melee: "⚔️", Ranged: "🏹" }; // role emoji (name kept for the add-ons)
 Object.keys(ROLES).forEach(k => { ROLES[k].icon = new Raw(ROLE_SVG[k]); });
 
 // ───────────────────────── time helpers ─────────────────────────
