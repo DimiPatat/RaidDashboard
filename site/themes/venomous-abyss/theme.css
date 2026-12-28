@@ -15,7 +15,7 @@
   --hero-tint: rgba(2, 10, 6, .35);
 }
 
-/* Artwork. url() is resolved relative to THIS file, so the images are set on real properties here
+/* Artwork url() is resolved relative to THIS file, so the images are set on real properties here
    (not through custom properties, which would resolve relative to base.css). */
 body { background-image: url("background.jpg"); }
 .hero { background-image: linear-gradient(var(--hero-tint), rgba(3, 9, 6, .55)), url("header.jpg"); }
