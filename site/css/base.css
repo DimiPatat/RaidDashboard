@@ -32,7 +32,7 @@ code { background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 4px; 
 
 /* shell */
 .shell { max-width: 1500px; margin: 0 auto; padding: 16px 20px 8px; display: grid; grid-template-columns: 190px 1fr; gap: 16px; align-items: start; }
-.side { position: sticky; top: 74px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+.side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
 .side a { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; border: 1px solid transparent; }
 .side a:hover { background: rgba(255,255,255,.06); }
 .side a.on { background: rgba(61,220,132,.14); border-color: var(--accent); color: #fff; font-weight: 600; }
@@ -278,24 +278,11 @@ tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255
 .bi-btn.cd .ri-healer { color: #fff; }
 
 /* ───────── header: emblem + collapses while scrolling ───────── */
-.hero { position: sticky; top: 0; z-index: 20; transition: box-shadow .2s; }
-.hero-in { transition: min-height .2s, padding .2s; }
 .logo.emblem { width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; object-fit: cover; background: #06130c; box-shadow: 0 0 0 2px var(--accent-2), 0 0 18px rgba(61, 220, 132, .35); transition: width .2s, height .2s; }
-body.hero-compact .hero { box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
-body.hero-compact .hero-in { min-height: 0; padding-top: 6px; padding-bottom: 6px; gap: 10px; }
-body.hero-compact .brand h1 { font-size: 19px; }
-body.hero-compact .sub, body.hero-compact .tier-s, body.hero-compact .tier-l { display: none; }
-body.hero-compact .tier-n { font-size: 17px; }
-body.hero-compact .logo.emblem, body.hero-compact .logo { width: 40px; height: 40px; font-size: 18px; }
 @media (max-width: 960px) {
   .side { top: 12px; }
-  body.hero-compact .hero-in { grid-template-columns: auto 1fr; text-align: left; }
-  body.hero-compact .tier { display: none; }
-  body.hero-compact .brand { justify-content: flex-start; }
-  body.hero-compact .status { justify-content: flex-end; }
-  body.hero-compact .upd:not(.officer) { display: none; }
-}
-@media (prefers-reduced-motion: reduce) { .hero, .hero-in, .logo.emblem { transition: none; } }
+          }
+@media (prefers-reduced-motion: reduce) { .logo.emblem { transition: none; } }
 
 /* ───────── next raid countdown (Overview) ───────── */
 .nextraid { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; border-color: var(--accent-2);
