@@ -6,7 +6,8 @@ body {
   background: #040a07 center / cover fixed no-repeat;
   min-height: 100vh;
 }
-body::before { content: ""; position: fixed; inset: 0; background: linear-gradient(rgba(3,9,6,.41), rgba(3,9,6,.6)); z-index: -1; }  /* dark veil over the background image (25% lighter than .55 → .8) */
+/* body::before { content: ""; position: fixed; inset: 0; background: linear-gradient(rgba(3,9,6,.41), rgba(3,9,6,.6)); z-index: -1; }  dark veil over the background image (25% lighter than .55 → .8) */
+body::before { content: ""; position: fixed; inset: 0; background: rgba(3,9,6,.4); z-index: -1; }  /* dark veil over the background image: 40% everywhere */
 h1, h2, h3 { margin: 0; font-family: Georgia, "Palatino Linotype", serif; font-weight: 600; letter-spacing: .2px; }
 h2 { font-size: 17px; } h3 { font-size: 14px; margin: 12px 0 6px; }
 a { color: var(--accent); }
