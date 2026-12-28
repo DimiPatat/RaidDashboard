@@ -38,10 +38,23 @@ apiKey:  "AIza…",     // the key from step 2
 ```
 Leave everything else unless you renamed a tab (then change the matching name under `tabs`). The key and the sheet id are not secrets you can hide; that is why step 2.4 matters.
 
+**Check that the key restrictions really work** (PowerShell, fill in your own id and key):
+```powershell
+$id = "YOUR-SHEET-ID"; $key = "YOUR-API-KEY"
+# 1. without your website as referrer → must FAIL with 403 "Requests from referer <empty> are blocked"
+try { Invoke-RestMethod "https://sheets.googleapis.com/v4/spreadsheets/$id`?key=$key&fields=properties.title" } catch { $_.ErrorDetails.Message }
+# 2. another Google API with your website as referrer → must FAIL with 403 (API_KEY_SERVICE_BLOCKED / "blocked")
+try { Invoke-RestMethod "https://www.googleapis.com/drive/v3/files?key=$key" -Headers @{ Referer = "https://YOUR-USER.github.io/" } } catch { $_.ErrorDetails.Message }
+```
+If test 1 returns the title of your sheet, the website restriction is not active; if test 2 does not say "blocked", the API restriction is not active.
+A referrer can be faked by anyone outside a browser, so these restrictions stop other websites from using your key, not people from reading the sheet: the sheet itself stays public (see the privacy part above).
+
 ### 4. Put it on GitHub Pages
 1. Create a repository, push this folder (keep `site/` and `.github/` at the top level; the branch must be called `main`).
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
 3. The workflow in `.github/workflows/pages.yml` publishes `site/` on every push. The address is `https://YOUR-USER.github.io/REPO/`.
+
+The workflow also writes the commit into `index.html` (every file link ends in `?v=<commit>`), so after a deploy browsers fetch all new files together instead of mixing new and cached ones.
 
 Until `sheetId` and `apiKey` are filled in, the site shows **demo data** (an anonymised copy of your sheet, fictional names) so you can see the result first.
 
@@ -58,12 +71,42 @@ Not required for the dashboard, but the old web app still publishes your data:
 |---|---|---|
 | Overview | Monday, Wednesday, Skip dates, Attendance | signups, missing raiders, role counts, buffs (the ✅/❌ list of the tab) |
 | Calendar | Skip dates, Monday, Wednesday, Attendance, Calendar | 7 weeks; skipped nights from **Skip dates**, events and counts from the other tabs |
-| Roster | Roster (columns A, C–G), Attendance, Monday, Wednesday | class / role are the Roster tab's; last signup from the Monday / Wednesday tabs |
+| Roster | Roster (columns A, C–G), **Alts** (optional), Attendance, Monday, Wednesday | class / role are the Roster tab's; last signup from the Monday / Wednesday tabs; alts, alt class distribution and alt raid buffs from the Alts tab |
 | Attendance | Attendance | the tab's own 30-day window |
-| Groups | Monday Groups, Wednesday Groups | per boss: groups 1–4, bench, raiders without a group |
+| Groups | Monday Groups, Wednesday Groups, **Boss info** (optional), Boss progress | per boss: groups 1–4, bench, raiders without a group; boss portraits on the boss buttons; boss info card (progress, healer CD plan for the selected night, guide / video, tips per role, mechanics) |
 | Logs | Boss progress, WCL data | tiers and Normal / Heroic / Mythic as the tab shows them; recent reports from WCL data |
 
-All of it comes from **one** request (`values:batchGet`). The dashboard reads again every 10 minutes while open, and with the ⟳ button.
+All of it comes from **one** request (`values:batchGet`), the boss portraits and the boss info card included: they use the data the dashboard already read. The dashboard reads again every 10 minutes while open, and with the ⟳ button.
+
+- If an optional tab (Alts, Boss info) does not exist, the first read takes a few extra requests (Google refuses the whole batch); the following reads leave that tab out. After adding such a tab, reload the page.
+- ⟳ spins while the sheet is read. The data on screen is only replaced when the new read worked; if it fails, a message at the bottom right says so and the dashboard keeps showing the last data (with the time it was read). The automatic refresh only redraws the page itself, so typing in the search box, the scroll position and open rows are not disturbed.
+
+## Optional tabs
+
+### Alts
+Row 1 = headers, found by name: `Raider | Character | Realm | Class | Spec | Role | Note`. **Raider** must be the name in column A of the Roster tab (a yellow bar lists alts whose raider is not found). **Realm** is used for that alt's Raider.IO link.
+
+### Boss info
+Row 1 = headers, found by name, any order; empty cells are simply not shown:
+`Boss | Guide | Video | CD plan Mon | CD plan Wed | CD plan | Tanks | Healers | DPS | Mechanics | Notes`
+- **Boss:** preferably the name as in the Boss progress tab. Names are matched loosely (capitals, accents, a leading "The", a short name for the long one, small typos).
+- **Guide / Video / CD plan …:** full `https://` links (anything else is ignored). *CD plan Mon* / *CD plan Wed* win over *CD plan* for that raid night; the green **Healer CD plan** button on the Groups page opens the one for the selected night.
+- **Tanks / Healers / DPS / Notes:** one tip per line (Alt+Enter in the cell). **Mechanics:** comma separated.
+
+### Boss portraits
+`site/img/bosses/`. Which picture a boss gets (`js/bossart.js`): `bossImages` in `config.js` (`{ "Boss name": "img/bosses/file.jpg" }`) → the built-in list of The Venomous Abyss bosses → `img/bosses/<name>.jpg` (lower case, no accents or punctuation, spaces → `-`, e.g. `kithix.jpg`). Without a picture the first letter of the boss is shown.
+
+## Officer view / raider view
+Raiders only see the pages in `access.raiderPages` (default Overview, Calendar, Groups, Logs); officers see everything.
+1. Choose a key (letters, digits and `-` only) and make its SHA-256 hash:
+   ```powershell
+   $k = "your-officer-key"
+   -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($k)) | % { $_.ToString("x2") })
+   ```
+2. Put the **hash** in `access.officerKeyHash` in `config.js` and push. Empty = everybody sees every page.
+3. Officers open the site once with the **key**: `https://YOUR-USER.github.io/REPO/?officer=your-officer-key#/groups`. The browser remembers it and the key is removed from the address bar. ⏏ in the header (or `?officer=off`) switches that browser back to the raider view.
+
+This hides pages; it does not protect data. The dashboard still reads the whole (public) sheet, so anyone who opens the sheet or the browser's developer tools can see everything. Browsers that clear site data on close forget the key: bookmark the officer link.
 
 ## Good to know
 
@@ -72,7 +115,7 @@ All of it comes from **one** request (`values:batchGet`). The dashboard reads ag
 - **Attendance:** the sheet's Attendance tab also lists upcoming nights and counts everybody who has not signed up yet as absent. The dashboard leaves nights that have not happened yet out, so its percentages can be higher than the tab's. Set `countUpcomingNights: true` in `config.js` to get exactly the tab's numbers.
 - **"Buffs covered" cell:** in the Monday / Wednesday tabs that cell shows a date (Sheets turned "7/10" into 7 October). The dashboard does not use it and counts the ✅ itself. To fix the sheet, format that cell as plain text.
 - **Boss progress:** the tab says it was last refreshed on 18/12 and that older reports are still being read; the Logs page shows that note.
-- **Not on the dashboard:** spec (the sheet tabs only have class and role), Discord IDs, top-performer parses.
+- **Not on the dashboard:** spec of main characters (the Roster tab only has class and role; alts have a Spec column), Discord IDs, top-performer parses.
 
 ## Changing the raid theme
 Copy `site/themes/venomous-abyss/` to a new folder, replace `header.jpg` and `background.jpg`, adjust the colours in `theme.css` and the names in `theme.json`, and set `theme` in `config.js`.
@@ -90,10 +133,17 @@ Copy `site/themes/venomous-abyss/` to a new folder, replace `header.jpg` and `ba
 | Yellow Demo bar | `sheetId` or `apiKey` is empty on the deployed site (push after editing, wait for the workflow, Ctrl+F5) |
 | Groups page empty | No boss names on the Bosses tab / Groups tabs not built yet |
 | Times off by an hour | `timezone` in `config.js` is not the spreadsheet's time zone |
+| "Refresh failed … Showing the data read at …" (bottom right) | That read did not work (network, Google busy); the page keeps the last data. Press ⟳ again later |
+| Boss info card: "No "Boss info" tab found" | Add the tab (name as `tabs.bossInfo` in `config.js`) and reload the page |
+| Boss info card: "No row for this boss" | The Boss column has no name close enough to the boss name of the Groups tab |
+| Yellow bar "The officer key in the address is not correct" | The address has to contain the key, not the hash; check capitals and typos |
+| Officers have to use the key link every time | The browser clears site data on close (company policy, InPrivate): bookmark the officer link |
+| Changes not visible after a push | Wait for the GitHub Actions run to finish, then Ctrl+F5 |
 
 ## What was tested
 - The page code against a **mock** of the Google Sheets API that answers with your workbook's real data in the API's format: every page, the filters, error messages (private sheet, bad key, wrong sheet id, API off, no network), a renamed tab, phone width, and a check that only `GET` requests are made and the Discord ID columns are never requested.
 - The parsers against the exact values in your exported workbook (counts, roster, attendance, calendar, groups, boss progress).
+- Against the mock as well: one request per read including Alts and Boss info; the boss info card (tips, mechanics, progress, CD plan per night, loose name matching); a missing Boss info tab (fallback once, one request on the next reads, no yellow bar); a failing ⟳ (dashboard stays, message shown); the automatic refresh while typing in the roster search (focus and cursor kept); officer / raider view; the `?v=` cache busting; demo mode.
 - **Not tested:** the real Google Sheets API with your sheet and key. The request format follows Google's documented API, but the first run on your side is the real proof; if a message appears that is not in the table above, send it to me.
 
 ## Credits
