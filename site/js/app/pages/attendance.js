@@ -99,15 +99,15 @@ export function pageAttendance() {
       ${state.officer ? html`<section class="panel risk"><header class="ph"><h2>At risk · below ${RISK}%</h2><span class="badge ${risk.length ? "bad" : "good"}">${risk.length}</span></header>
         ${idx.length < 3 ? html`<p class="muted small">Needs at least 3 raid nights in the window.</p>`
           : risk.length ? html`<ul class="risklist">${risk.map(r => html`<li>${nameSpan(r.name, (rb[r.name] || {}).class)}
-            <span class="small muted">${r.a}/${idx.length} · last attended ${lastSeen(r) ? dm(lastSeen(r)) : "–"}</span>${streakCell(r.streak)}<b class="${pctClass(r.p)}-t">${r.p}%</b></li>`)}</ul>`
+            <span class="small muted">${r.a}/${idx.length} · last attended ${lastSeen(r) ? dm(lastSeen(r)) : "–"}</span><b class="${pctClass(r.p)}-t">${r.p}%</b></li>`)}</ul>`
           : html`<p class="good-t">Nobody below ${RISK}% 🎉</p>`}
         <p class="muted small">Only shown in the officer view.</p></section>` : ""}
     </div>
     <section class="panel"><header class="ph"><h2>Attendance per raid night</h2><div class="legend small"><span><i class="dot s-good"></i>attendance</span><span><i class="dot gold"></i>trend</span></div></header>${lineChart(perNight)}</section>
     <section class="panel"><header class="ph"><h2>Attendance per raider</h2><span class="muted small">Late and bench count as attended; absent, tentative and no response do not.</span></header>
-      ${idx.length ? html`<div class="scroll heat"><table class="tbl heat-t"><thead><tr><th class="stick">Raider</th><th>%</th><th>Att.</th><th>Streak</th><th>Trend</th>
+      ${idx.length ? html`<div class="scroll heat"><table class="tbl heat-t"><thead><tr><th class="stick">Raider</th><th>%</th><th>Att.</th><th>Trend</th>
         ${idx.map(i => html`<th class="hd">${dowOf(A.events[i].key)}<br>${dm(A.events[i].key)}</th>`)}</tr></thead>
-        <tbody>${rows.map(r => html`<tr><td class="stick">${nameSpan(r.name, (rb[r.name] || {}).class)}</td><td class="${pctClass(r.p)}-t"><b>${r.p}%</b></td><td class="small">${r.a}/${idx.length}</td><td>${streakCell(r.streak)}</td><td>${sparkline(r.bits)}</td>
+        <tbody>${rows.map(r => html`<tr><td class="stick">${nameSpan(r.name, (rb[r.name] || {}).class)}</td><td class="${pctClass(r.p)}-t"><b>${r.p}%</b></td><td class="small">${r.a}/${idx.length}</td><td>${sparkline(r.bits)}</td>
           ${idx.map(i => r.cells[i] === "1" ? html`<td class="hm y">✓</td>` : html`<td class="hm n">✗</td>`)}</tr>`)}</tbody></table></div>` : html`<p class="muted">No raid nights in this window.</p>`}
       ${left.length ? html`<p class="muted small">The Attendance tab also lists ${left.length} upcoming night${left.length === 1 ? "" : "s"} (${left.map(dm).join(", ")}) and counts everybody who has not signed up yet as absent. The dashboard leaves them out, so its percentages can differ from the tab's.</p>` : ""}
     </section>`;
