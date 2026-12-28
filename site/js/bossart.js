@@ -3,8 +3,8 @@
  * Which picture a boss gets (first match wins):
  *   1. config.js  →  bossImages: { "Boss name as in the sheet": "img/bosses/file.jpg" }
  *   2. the built-in table below (the bosses of The Venomous Abyss, official names and common spellings)
- *   3. img/bosses/<name>.jpg  (lower case, accents and punctuation removed, spaces → "-"), e.g. "Kith'ix" → img/bosses/kithix.jpg
- * Without a picture (or if it cannot be loaded) a round badge with the first letter of the boss is shown.
+ * Only these files are ever requested, so a boss without a picture costs no failed (404) request: it gets a round badge
+ * with its first letter. For a new tier, add the files to img/bosses/ and list them in bossImages in config.js.
  * The portraits in img/bosses/ are AI-generated illustrations: Visual in this file was generated with Microsoft Copilot.
  */
 (function () {
@@ -26,6 +26,8 @@
     [/\btwin ?fangs?\b|\bvexhul\b|\bithraz\b/, "twin-fangs.jpg"],
     [/\bcoiled alt[ae]r\b|\bzuljan\b|\bmalacrass\b/, "coiled-altar.jpg"],
     [/\bula ?tek\b/, "ulatek.jpg"],
+    [/\bnymrissa\b|\bwavecaller\b/, "nymrissa.jpg"],
+    [/\bkith ?ix\b/, "kithix.jpg"],
   ];
 
   const overrides = new Map(Object.keys(C.bossImages || {}).map(k => [fold(k), String(C.bossImages[k])]));
@@ -36,7 +38,7 @@
     if (!key) return null;
     let src = overrides.get(key);
     if (!src) { const hit = BUILTIN.find(([re]) => re.test(key)); if (hit) src = DIR + hit[1]; }
-    if (!src) src = DIR + key.replace(/ /g, "-") + ".jpg";
+    if (!src) return null; // unknown boss: letter badge, no request
     return failed.has(src) ? null : src;
   }
 

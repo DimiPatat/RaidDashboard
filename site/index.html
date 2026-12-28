@@ -3,32 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Content-Security-Policy: only files of this site, and only Google Sheets as data source. style 'unsafe-inline' is
+       needed for the class colours (style="color:…"). If you set apiBase in config.js, add that address to connect-src. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://sheets.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="build" content="__BUILD__">  <!-- replaced by the deploy workflow (cache busting) -->
   <title>Raid dashboard</title>
+  <link rel="icon" href="img/emblem.webp?v=__BUILD__" type="image/webp">
   <link rel="stylesheet" href="css/base.css?v=__BUILD__">
-  <link rel="stylesheet" id="theme-css" href="themes/venomous-abyss/theme.css?v=__BUILD__">
+  <script src="config.js?v=__BUILD__"></script>
+  <script src="js/boot.js?v=__BUILD__"></script>  <!-- writes the theme stylesheet of config.js here -->
   <link rel="stylesheet" href="css/bosses.css?v=__BUILD__">
   <link rel="stylesheet" href="css/bossinfo.css?v=__BUILD__">
 </head>
 <body>
   <div id="app">
-    <div class="center">
-      <div class="panel login">
-        <div class="logo big">⚔</div>
-        <h1>Raid dashboard</h1>
-        <p class="muted">Reading the sheet…</p>
+    <!-- skeleton while the sheet is read (replaced by the dashboard) -->
+    <div class="sk-shell" aria-busy="true" aria-label="Reading the sheet">
+      <header class="hero"><div class="hero-in">
+        <div class="brand"><img class="logo emblem" src="img/emblem.webp?v=__BUILD__" alt="" width="64" height="64"><div><div class="sk sk-line w180"></div><div class="sk sk-line w110"></div></div></div>
+        <div class="tier"><div class="sk sk-line w220 mid"></div></div>
+        <div class="status"><span class="upd">Reading the sheet…</span></div>
+      </div></header>
+      <div class="shell">
+        <nav class="side"><span class="sk sk-nav"></span><span class="sk sk-nav"></span><span class="sk sk-nav"></span><span class="sk sk-nav"></span><span class="sk sk-nav"></span><span class="sk sk-nav"></span></nav>
+        <main>
+          <div class="panel"><div class="sk sk-line w110"></div><div class="sk sk-big"></div></div>
+          <div class="grid two"><div class="panel"><div class="sk sk-line w180"></div><div class="sk sk-block"></div></div><div class="panel"><div class="sk sk-line w180"></div><div class="sk sk-block"></div></div></div>
+          <div class="grid two"><div class="panel"><div class="sk sk-block"></div></div><div class="panel"><div class="sk sk-block"></div></div></div>
+        </main>
       </div>
     </div>
   </div>
-  <noscript><p style="text-align:center">This dashboard needs JavaScript.</p></noscript>
+  <noscript><p class="noscript">This dashboard needs JavaScript.</p></noscript>
 
-  <script src="config.js?v=__BUILD__"></script>
   <script src="js/model.js?v=__BUILD__"></script>
   <script src="js/sheet.js?v=__BUILD__"></script>
   <script src="js/bossart.js?v=__BUILD__"></script>
-  <script src="js/app.js?v=__BUILD__"></script>
-  <script src="js/bosses.js?v=__BUILD__"></script>
-  <script src="js/bossinfo.js?v=__BUILD__"></script>
+  <!-- ES modules run in this order, after the page and the scripts above -->
+  <script type="module" src="js/app/main.js?v=__BUILD__"></script>
+  <script type="module" src="js/bosses.js?v=__BUILD__"></script>
+  <script type="module" src="js/bossinfo.js?v=__BUILD__"></script>
 </body>
 </html>

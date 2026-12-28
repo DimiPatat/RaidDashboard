@@ -122,6 +122,12 @@
     return a;
   }
   const NIGHT_LABEL = { monday: "Monday", wednesday: "Wednesday" };
+  // puts the role's SVG icon (fixed markup from app.js, nothing from the sheet) in front of the element's text
+  function withIcon(node, role) {
+    const svg = App.roleIcon(role);
+    if (svg) { const t = document.createElement("template"); t.innerHTML = svg; node.prepend(t.content); }
+    return node;
+  }
 
   function buildCard(d, bossName, night) {
     const info = match(d.info, bossName);
@@ -155,19 +161,19 @@
 
     const btns = el("div", "bi-links");
     const cd = info && (info.cd[night] || info.cd.any);
-    if (cd) btns.appendChild(link(cd, "bi-btn cd", "💚 Healer CD plan ↗", `Healer cooldown plan for ${title} (${NIGHT_LABEL[night] || night})`));
-    else if (info) btns.appendChild(el("span", "bi-btn off", "💚 No CD plan for " + (NIGHT_LABEL[night] || "this night") + " yet"));
+    if (cd) btns.appendChild(withIcon(link(cd, "bi-btn cd", "Healer CD plan ↗", `Healer cooldown plan for ${title} (${NIGHT_LABEL[night] || night})`), "Healer"));
+    else if (info) btns.appendChild(withIcon(el("span", "bi-btn off", "No CD plan for " + (NIGHT_LABEL[night] || "this night") + " yet"), "Healer"));
     if (info && info.guide) btns.appendChild(link(info.guide, "bi-btn", "📖 Guide ↗", "Boss guide for " + title));
     if (info && info.video) btns.appendChild(link(info.video, "bi-btn", "▶ Video ↗", "Video guide for " + title));
     if (btns.childNodes.length) body.appendChild(btns);
 
     if (info) {
-      const roles = [["🛡️ Tanks", info.tanks], ["💚 Healers", info.healers], ["⚔️ DPS", info.dps]].filter(r => r[1].length);
+      const roles = [["Tank", "Tanks", info.tanks], ["Healer", "Healers", info.healers], ["Melee", "DPS", info.dps]].filter(r => r[2].length);
       if (roles.length) {
         const grid = el("div", "bi-roles");
-        roles.forEach(([label, list]) => {
+        roles.forEach(([role, label, list]) => {
           const col = el("div", "bi-role");
-          col.appendChild(el("h3", "", label));
+          col.appendChild(withIcon(el("h3", "", " " + label), role));
           const ul = el("ul");
           list.forEach(t => ul.appendChild(el("li", "", t)));
           col.appendChild(ul);

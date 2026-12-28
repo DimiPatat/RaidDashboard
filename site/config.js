@@ -10,6 +10,11 @@ window.DASHBOARD_CONFIG = {
   guildName: "Undercover Socials",
   timezone: "Europe/Brussels",       // the time zone of the spreadsheet
 
+  // Guild emblem in the header (and browser tab). Empty = the first letter of guildName.
+  emblem: "img/emblem.webp",
+  // Raid times in the sheet's time zone, for the "Next raid in 2d 4h" countdown on the Overview ("start-end", 24 h clock).
+  // ← CHECK THESE: they are an example, not read from the sheet.
+  raidTimes: { monday: "20:00-23:00", wednesday: "20:00-23:00" },
   // Folder name under themes/ — switch this when a new raid tier starts.
   theme: "venomous-abyss",
 
@@ -23,7 +28,7 @@ window.DASHBOARD_CONFIG = {
   // officerKeyHash = SHA-256 of your officer key (lower-case hex), never the key itself. Empty = everybody sees every page.
   // Pages: "overview", "calendar", "roster", "attendance", "groups", "logs"
   access: {
-    officerKeyHash: "288bd77372770e1314587bc2a6dea395d2d8b1b3230c2bc67204180ea9ee4e2b",
+    officerKeyHash: "288bd77372770e1314587bc2a6dea395d2d8b1b3230c2bc67204180ea9ee4e2b",   // ← PUT YOUR OWN HASH BACK HERE
     raiderPages: ["overview", "calendar", "groups", "logs"],
   },
   // Only change these if you renamed a tab in the sheet.

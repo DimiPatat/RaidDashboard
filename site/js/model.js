@@ -375,6 +375,32 @@
       .map(r => ({ code: r.code, startTime: r.start, durationMs: Math.max(0, (r.end || r.start) - r.start), pulls: r.pulls, kills: r.kills, wipes: Math.max(0, r.pulls - r.kills), difficulty: r.difficulty }));
   }
 
+  // Progression curves: per boss and difficulty, the best pull of every raid night (boss health left, lower = better)
+  // from the WCL data tab (one row per report and boss). Key "Boss|difficulty" → [{ key, best, pulls, kills }] (oldest first)
+  function parseCurves(rows, tz) {
+    const out = {};
+    if (!rows || rows.length < 2) return out;
+    const head = rows[0].map(c => str(c).toLowerCase());
+    const col = test => head.findIndex(test);
+    const iStart = col(h => h === "report start"), iBoss = col(h => h === "boss"), iDiff = col(h => h === "difficulty");
+    const iPulls = col(h => h === "pulls"), iKills = col(h => h === "kills"), iBest = col(h => h.startsWith("best %"));
+    if ([iStart, iBoss, iDiff, iPulls, iKills].some(i => i < 0)) return out;
+    rows.slice(1).forEach(row => {
+      const boss = str(row[iBoss]), start = +row[iStart], diff = +row[iDiff] || 0, pulls = +row[iPulls] || 0, kills = +row[iKills] || 0;
+      if (!boss || !Number.isFinite(start) || !pulls) return;
+      const bestRaw = iBest >= 0 ? row[iBest] : "";
+      const best = bestRaw === "" || bestRaw == null || !Number.isFinite(+bestRaw) ? null : +bestRaw;
+      const id = `${boss}|${diff}`, key = dayKeyIn(start, tz);
+      const list = out[id] || (out[id] = []);
+      let night = list.find(n => n.key === key);
+      if (!night) { night = { key, best: null, pulls: 0, kills: 0 }; list.push(night); }
+      night.pulls += pulls; night.kills += kills;
+      if (best !== null && (night.best === null || best < night.best)) night.best = best;
+    });
+    Object.values(out).forEach(list => list.sort((a, b) => (a.key < b.key ? -1 : 1)));
+    return out;
+  }
+
   // ───────────────────────── calendar (this week − 2 … + 4) ─────────────────────────
   // The Calendar tab is only refreshed when somebody runs it, so it is used for what it knows best (counts of past nights)
   // and everything that can be fresher comes from the hourly tabs: Skip dates, the Monday / Wednesday tabs and Attendance.
@@ -489,6 +515,7 @@
 
     const progress = guard("Boss progress", () => parseBossProgress(tabs[N.bossProgress]), null);
     const reports = guard("WCL data", () => parseReports(tabs[N.wcl]), []);
+    const curves = guard("WCL data", () => parseCurves(tabs[N.wcl], tz), {});
 
     // newest refresh stamp of the hourly tabs
     const stamps = [nights.monday && nights.monday.refreshed, nights.wednesday && nights.wednesday.refreshed, attendance && attendance.refreshed].filter(s => s && s.ms);
@@ -504,7 +531,7 @@
       roster, alts, nights, calendar, attendance,
       skip: { dates: Array.from(skip.keys).sort(), notes: skip.notes },
       calendarTabRefreshed: calTab.refreshed,
-      logs: { progress, reports },
+      logs: { progress, reports, curves },
       // Boss info tab (optional): raw rows, parsed by js/bossinfo.js. found = the tab exists in the sheet.
       bossInfo: { found: Object.prototype.hasOwnProperty.call(tabs, N.bossInfo), rows: tabs[N.bossInfo] || [] },
       missingTabs: missing,
@@ -515,7 +542,7 @@
 
   return {
     build, CLASSES, ROLE_KEYS, DEFAULT_TAB_NAMES,
-    parseNight, parseGroups, parseAttendance, parseCalendarTab, parseSkip, parseRoster, parseAlts, parseBossProgress, parseKillCell, parseReports, buildCalendar,
+    parseNight, parseGroups, parseAttendance, parseCalendarTab, parseSkip, parseRoster, parseAlts, parseBossProgress, parseKillCell, parseReports, parseCurves, buildCalendar,
     serialToParts, serialToUtc, wallToUtc, parseStamp, dayKeyIn, dateCellKey, keyMs, shiftKey, dowOfKey, isoWeek, normClass, roleOf, statusOf, foldName,
   };
 });
