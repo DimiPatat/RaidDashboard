@@ -327,3 +327,13 @@ tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255
 .noscript { text-align: center; }
 @keyframes sk { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+/* Banner always visible: it stays at the top at full size (it never shrinks, so nothing can flicker) */
+.hero { position: sticky; top: 0; z-index: 20; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
+/* the side menu sticks just below the banner instead of sliding under it */
+.side { top: 166px; }
+/* phones / narrow windows: the banner is much taller there, so it scrolls away normally */
+@media (max-width: 960px) {
+  .hero { position: static; box-shadow: none; }
+  .side { position: static; }
+}
