@@ -124,8 +124,8 @@
   const NIGHT_LABEL = { monday: "Monday", wednesday: "Wednesday" };
   // puts the role's SVG icon (fixed markup from app.js, nothing from the sheet) in front of the element's text
   function withIcon(node, role) {
-    const svg = App.roleIcon(role);
-    if (svg) { const t = document.createElement("template"); t.innerHTML = svg; node.prepend(t.content); }
+    const icon = App.roleIcon(role); // role emoji from app/core.js
+    if (icon) node.prepend(document.createTextNode(icon + " "));
     return node;
   }
 
@@ -173,7 +173,7 @@
         const grid = el("div", "bi-roles");
         roles.forEach(([role, label, list]) => {
           const col = el("div", "bi-role");
-          col.appendChild(withIcon(el("h3", "", " " + label), role));
+          col.appendChild(withIcon(el("h3", "", label), role));
           const ul = el("ul");
           list.forEach(t => ul.appendChild(el("li", "", t)));
           col.appendChild(ul);
