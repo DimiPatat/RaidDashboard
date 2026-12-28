@@ -19,6 +19,13 @@ window.DASHBOARD_CONFIG = {
   // The Attendance tab also lists nights that have not happened yet. false = the dashboard leaves them out.
   countUpcomingNights: false,
 
+  // Officer view / raider view. Officers open the site once with ?officer=YOUR-KEY; raiders only see raiderPages.
+  // officerKeyHash = SHA-256 of your officer key (lower-case hex). Empty = everybody sees every page.
+  // Pages: "overview", "calendar", "roster", "attendance", "groups", "logs"
+  access: {
+    officerKeyHash: "58afc63b0ff037e49e5a1806759370066c5765bd7753c8a8b98f53e5556dc241",
+    raiderPages: ["overview", "calendar", "groups", "logs"],
+  },
   // Only change these if you renamed a tab in the sheet.
   tabs: {
     monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
