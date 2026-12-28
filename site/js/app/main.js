@@ -280,20 +280,6 @@ function tick() {
   if (due) renderPage({ keep: true });
 }
 
-// ───────────────────────── header collapses while scrolling ─────────────────────────
-// Hysteresis (collapse below 90 px, expand above 20 px) so the shrinking header cannot make it flip back and forth.
-let compact = false, ticking = false;
-window.addEventListener("scroll", () => {
-  if (ticking) return;
-  ticking = true;
-  requestAnimationFrame(() => {
-    ticking = false;
-    const y = window.scrollY;
-    if (!compact && y > 90) { compact = true; document.body.classList.add("hero-compact"); }
-    else if (compact && y < 20) { compact = false; document.body.classList.remove("hero-compact"); }
-  });
-}, { passive: true });
-
 // ───────────────────────── start ─────────────────────────
 async function start() {
   // the theme stylesheet itself is already loaded before the first paint by js/boot.js
