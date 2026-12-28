@@ -28,6 +28,46 @@
   const params = new URLSearchParams(location.search);
   const DEMO = CFG.demo || params.has("demo") || !CFG.sheetId || !CFG.apiKey;
 
+  // ───────────────────────── access: officer view / raider view ─────────────────────────
+  // Officers open the site once with ?officer=KEY (or #/page?officer=KEY). The key is checked against the SHA-256 hash in
+  // config.js (the key itself is never in the code), remembered in this browser and removed from the address bar.
+  // ?officer=off switches this browser back to the raider view. No officerKeyHash in config.js = everyone sees everything.
+  // NOTE: this only hides pages. The data still comes from the same public sheet (see README).
+  const ACCESS = Object.assign({ officerKeyHash: "", raiderPages: ["overview", "calendar", "groups", "logs"] }, C.access || {});
+  const LS_OFFICER = "raidDashboard.officerKey";
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+  }
+  // reads ?officer=… from the query or from behind the hash, then removes it from the address bar (no key in shared links)
+  function takeKeyFromAddress() {
+    const h = location.hash, cut = h.indexOf("?");
+    const hp = new URLSearchParams(cut >= 0 ? h.slice(cut + 1) : "");
+    const key = params.has("officer") ? params.get("officer") : hp.has("officer") ? hp.get("officer") : null;
+    if (key === null) return null;
+    params.delete("officer"); hp.delete("officer");
+    const q = params.toString(), hq = hp.toString();
+    history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + (cut >= 0 ? h.slice(0, cut) : h) + (hq ? "?" + hq : ""));
+    return key.trim();
+  }
+  async function resolveAccess() {
+    const want = String(ACCESS.officerKeyHash || "").trim().toLowerCase();
+    state.accessOn = !!want; state.badKey = false;
+    if (!want) { state.officer = true; return; }
+    const fromUrl = takeKeyFromAddress();
+    if (fromUrl !== null && /^(off|logout|raider)$/i.test(fromUrl)) { lsSet(LS_OFFICER, null); state.officer = false; return; }
+    const key = fromUrl || lsGet(LS_OFFICER);
+    state.officer = false;
+    if (!key || !(window.crypto && crypto.subtle)) return;
+    state.officer = (await sha256Hex(key)) === want;
+    if (state.officer) lsSet(LS_OFFICER, key);
+    else { lsSet(LS_OFFICER, null); state.badKey = fromUrl !== null; }
+  }
+  const pageAllowed = id => state.officer || ACCESS.raiderPages.indexOf(id) >= 0;
+  const visiblePages = () => { const v = PAGES.filter(([id]) => pageAllowed(id)); return v.length ? v : PAGES.slice(0, 1); };
+
   const PAGES = [
     ["overview", "Overview", "🏠"], ["calendar", "Calendar", "📅"], ["roster", "Roster", "👥"],
     ["attendance", "Attendance", "📊"], ["groups", "Groups", "🧩"], ["logs", "Logs", "📜"],
@@ -57,6 +97,7 @@
     rosterOnlyAlts: false,    // only raiders that have at least one alt
     openAlts: new Set(),      // raiders whose alt list is expanded in the Roster table
     themeInfo: null,
+    officer: true, accessOn: false, badKey: false, // see "access" above
   };
 
   // ───────────────────── safe HTML templating ─────────────────────
@@ -591,11 +632,13 @@
         <div class="tier"><div class="tier-s">${t.season || ""}</div><div class="tier-n">${t.name || ""}</div><div class="tier-l">${t.location || ""}</div></div>
         <div class="status">
           ${r ? html`<span class="upd ${stale ? "stale" : ""}" title="When the sheet last refreshed its Monday / Wednesday / Attendance tabs">Sheet updated: ${r.label}</span>` : ""}
+          ${state.accessOn && state.officer ? html`<span class="upd officer" title="This browser sees every page. ?officer=off switches back to the raider view.">🔑 Officer view</span><button type="button" class="icon-btn" data-act="logout" title="Switch this browser to the raider view" aria-label="Switch this browser to the raider view">⏏</button>` : ""}
           <button type="button" class="icon-btn" data-act="reload" title="Read the sheet again" aria-label="Read the sheet again">⟳</button>
         </div></div></header>
       <div class="shell">
-        <nav class="side" aria-label="Pages">${PAGES.map(([id, label, ic]) => html`<a href="#/${id}" class="${state.page === id ? "on" : ""}"><span>${ic}</span>${label}</a>`)}</nav>
+        <nav class="side" aria-label="Pages">${visiblePages().map(([id, label, ic]) => html`<a href="#/${id}" class="${state.page === id ? "on" : ""}"><span>${ic}</span>${label}</a>`)}</nav>
         <main id="view" tabindex="-1">
+          ${state.badKey ? html`<div class="banner warn">The officer key in the address is not correct, so you see the raider view.</div>` : ""}
           ${state.demo ? html`<div class="banner demo">Demo data: an anonymised copy of the sheet (fictional names). Fill in <code>sheetId</code> and <code>apiKey</code> in <code>config.js</code> to show your own sheet.</div>` : ""}
           ${stale ? html`<div class="banner warn">The sheet was last refreshed on ${r.label}. If that is more than a day ago, check the hourly trigger of the sheet's script.</div>` : ""}
           ${s.missingTabs.length ? html`<div class="banner warn">Tab${s.missingTabs.length === 1 ? "" : "s"} not found in the sheet: <b>${s.missingTabs.join(", ")}</b>. Pages that use ${s.missingTabs.length === 1 ? "it" : "them"} stay empty. Check the tab names in <code>config.js</code>.</div>` : ""}
@@ -660,7 +703,9 @@
 
   function route() {
     const id = (location.hash.match(/^#\/(\w+)/) || [])[1];
-    state.page = PAGE_FN[id] ? id : "overview";
+    const ok = PAGE_FN[id] && pageAllowed(id);
+    state.page = ok ? id : visiblePages()[0][0];
+    if (!ok && id) history.replaceState(null, "", location.pathname + location.search + "#/" + state.page); // hidden page → first visible page
     if (state.model) renderShell();
   }
 
@@ -703,6 +748,7 @@
         return;
       }
       case "sort": state.rosterSort = { key: v, dir: state.rosterSort.key === v ? -state.rosterSort.dir : 1 }; break;
+      case "logout": lsSet(LS_OFFICER, null); state.officer = false; state.badKey = false; route(); return;
       case "reload": state.model = null; load(); return;
       default: return;
     }
@@ -722,7 +768,10 @@
     state.rosterOnlyAlts = !!e.target.checked;
     refreshRosterTable();
   });
-  window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", async () => {
+    if (/[?&]officer=/.test(location.hash)) await resolveAccess(); // key typed behind the hash of an open page
+    route(); window.scrollTo(0, 0);
+  });
 
   // ───────────────────────── start ─────────────────────────
   async function start() {
@@ -732,6 +781,7 @@
       const r = await fetch(`themes/${encodeURIComponent(CFG.theme)}/theme.json`);
       if (r.ok) state.themeInfo = await r.json();
     } catch (e) { /* theme.json is optional */ }
+    await resolveAccess();
     await load();
     if (CFG.refreshMinutes > 0) {
       setInterval(() => { if (!document.hidden && state.model) load(); }, CFG.refreshMinutes * 60000);

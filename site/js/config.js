@@ -1,0 +1,75 @@
+// Dashboard settings. This is the only file you normally edit.
+window.DASHBOARD_CONFIG = {
+  // ┌──────────────────────────────────────────────────────────────────────────────────────────┐
+  // │ KEEP THE sheetId AND apiKey FROM YOUR CURRENT config.js. They are empty in this copy,    │
+  // │ because I do not have your values. With them empty the site shows the demo data.         │
+  // └──────────────────────────────────────────────────────────────────────────────────────────┘
+  sheetId: "1HyO4ieI0qq5YwId6lFSjRZEUKKfjZU1q5FFE_spi7UI",   // the long text between /d/ and /edit in the sheet's address
+  apiKey: "AIzaSyAvuDoCwUdp6otEXvuqzjybhrG7GlKCDYo",    // a Google API key that may only use the Google Sheets API (see README)
+
+  guildName: "Undercover Socials",
+  timezone: "Europe/Brussels",       // the time zone of the spreadsheet
+
+  // Folder name under themes/ — switch this when a new raid tier starts.
+  theme: "venomous-abyss",
+
+  // How often an open dashboard reads the sheet again (minutes, 0 = never).
+  refreshMinutes: 10,
+
+  // The Attendance tab also lists nights that have not happened yet. false = the dashboard leaves them out.
+  countUpcomingNights: false,
+
+  // Officer view / raider view. Officers open the site once with ?officer=YOUR-KEY; raiders only see raiderPages.
+  // officerKeyHash = SHA-256 of your officer key (lower-case hex). Empty = everybody sees every page.
+  // Pages: "overview", "calendar", "roster", "attendance", "groups", "logs"
+  access: {
+    officerKeyHash: "",
+    raiderPages: ["overview", "calendar", "groups", "logs"],
+  },
+  // Only change these if you renamed a tab in the sheet.
+  tabs: {
+    monday: "Monday", wednesday: "Wednesday", attendance: "Attendance", calendar: "Calendar", skip: "Skip dates",
+    mondayGroups: "Monday Groups", wednesdayGroups: "Wednesday Groups", bossProgress: "Boss progress", wcl: "WCL data", roster: "Roster",
+  },
+
+  // Raider.IO links on the Roster page: https://raider.io/characters/<region>/<realm>/<character>
+  raiderIo: {
+    region: "eu",
+    realm: "silvermoon",   // used for every character that is not in the list below
+    // (accents and capitals are ignored) and linked with the exact name and the realm from this list.
+    // To add a character, add a line "Name-Realm"; the realm can be written like TarrenMill, Tarren Mill or tarren-mill.
+    characters: [
+      "Alluviel-Silvermoon",
+      "Awaki-Silvermoon",
+      "Boyshole-Kazzak",
+      "Bulzwei-Amanthul",
+      "Dahaka-TwistingNether",
+      "Dibytron-Ravencrest",
+      "Dimimonk-Magtheridon",
+      "Discoräven-Ragnaros",
+      "Drdaroou-Draenor",
+      "Dundo-TarrenMill",
+      "Elräkningen-ArgentDawn",
+      "Huntleey-Silvermoon",
+      "Illidarw-TarrenMill",
+      "Jonklastio-TarrenMill",
+      "Júnè-Blackrock",
+      "Lauwkiy-Draenor",
+      "Ludidoktor-Sylvanas",
+      "Milloyfel-TarrenMill",
+      "Morgadö-Silvermoon",
+      "Nargyla-Outland",
+      "Shaldrasiil-Magtheridon",
+      "Smackemhard-Magtheridon",
+      "Smoofall-Kazzak",
+      "Sparklly-TarrenMill",
+      "Therenalas-TarrenMill",
+      "Zyco-Draenor",
+    ],
+
+
+
+    // Optional: force a realm for one character (wins over everything above), e.g. { "Spacedoc": "tarren-mill" }
+    realms: {},
+  },
+};
