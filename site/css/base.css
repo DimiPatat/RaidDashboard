@@ -254,3 +254,6 @@ tr.altrow > td { padding: 0 10px 10px; border-bottom: 1px solid rgba(255,255,255
 .nm { display: flex; align-items: baseline; }
 .nm .chev, .nm .chev-gap { align-self: center; }
 #roster-table .tbl thead th:nth-child(5) { min-width: 78px; }   /* "Main Char Role" on two lines, not three */
+
+/* Officer view badge in the header (see "access" in config.js) */
+.upd.officer { border-color: var(--accent-2); color: var(--accent-2); }
