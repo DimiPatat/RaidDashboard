@@ -29,7 +29,7 @@ window.DASHBOARD_CONFIG = {
   // officerKeyHash = SHA-256 of your officer key (lower-case hex), never the key itself. Empty = everybody sees every page.
   // Pages: "overview", "calendar", "roster", "attendance", "groups", "logs"
   access: {
-    officerKeyHash: "288bd77372770e1314587bc2a6dea395d2d8b1b3230c2bc67204180ea9ee4e2b",   // ← PUT YOUR OWN HASH BACK HERE
+    officerKeyHash: "",   // ← PUT YOUR OWN HASH BACK HERE
     raiderPages: ["overview", "calendar", "groups", "logs"],
   },
   // Only change these if you renamed a tab in the sheet.
