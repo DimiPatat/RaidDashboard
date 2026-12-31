@@ -14,8 +14,14 @@
   --bad: #d9534f;
   --hero-tint: rgba(2, 10, 6, .35);
 }
-
-/* Artwork url() is resolved relative to THIS file, so the images are set on real properties here
-   (not through custom properties, which would resolve relative to base.css). */
-body { background-image: url("background.jpg"); }
-.hero { background-image: linear-gradient(var(--hero-tint), rgba(3, 9, 6, .55)), url("header.jpg"); }
+/*body { background-image: url("background.jpg"); }
+/*.hero { background-image: linear-gradient(var(--hero-tint), rgba(3, 9, 6, .55)), url("header.jpg"); }
+/* One background for the whole page: the banner shows the same image as the page, fixed to the window,
+   so it lines up exactly with the rest of the page (no seam, nothing that looks repeated).
+   The dark layer is the same 40% as the page (body::before in base.css), so the banner is not darker or lighter. */
+.hero {
+  background-image: linear-gradient(rgba(3, 9, 6, .4), rgba(3, 9, 6, .4)), url("background.jpg");
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
