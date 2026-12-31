@@ -16,8 +16,8 @@ window.DASHBOARD_CONFIG = {
   // ← CHECK THESE: they are an example, not read from the sheet.
   raidTimes: { monday: "20:00-23:00", wednesday: "20:00-23:00" },
   // Folder name under themes/ — switch this when a new raid tier starts.
-  theme: "venomous-abyss",
- //theme: "worldcore",
+  //theme: "venomous-abyss",
+ theme: "worldcore",
 
   // How often an open dashboard reads the sheet again (minutes, 0 = never).
   refreshMinutes: 10,
