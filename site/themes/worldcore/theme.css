@@ -1,8 +1,8 @@
 /* Theme: The Worldcore (Midnight Season 3). Colours + artwork only; layout lives in css/base.css.
    Azerite gold on Void purple. Artwork: Visual in this file was generated with Microsoft Copilot. */
 :root {
-  --accent: #f2b33d;          /* azerite gold */
-  --accent-2: #b48cff;        /* void violet */
+  --accent: #f2b33d; /* azerite gold */
+  --accent-2: #b48cff; /* void violet */
   --text: #f1ecf8;
   --muted: #a99fb9;
   --panel: rgba(16, 10, 28, .84);
@@ -11,11 +11,21 @@
   --good: #2fb866;
   --warn: #e0a82e;
   --bad: #d9534f;
-  --hero-tint: rgba(10, 4, 20, .35);
 }
+
+/* Background of the whole page (fixed to the window) + one even 40% dark layer over it */
 body { background-image: url("background.jpg"); background-color: #07040d; }
-body::before { background: linear-gradient(rgba(8, 4, 16, .58), rgba(8, 4, 16, .82)); }
-.hero { background-image: linear-gradient(var(--hero-tint), rgba(8, 4, 16, .55)), url("header.jpg"); }
+body::before { background: rgba(8, 4, 16, .4); }
+
+/* One background for the whole page: the banner shows the same image as the page, fixed to the window,
+   with the same 40% dark layer, so banner and page look like one picture. */
+.hero {
+  background-image: linear-gradient(rgba(8, 4, 16, .4), rgba(8, 4, 16, .4)), url("background.jpg");
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
 /* base.css uses fixed green highlights for selected items: turn them gold for this theme */
 .side a.on, .seg button.on, .tab.on, button.tile.on, .tabs .tab.boss-card.on, a.bi-btn.cd { background: rgba(242, 179, 61, .18); }
 .chart .area { fill: rgba(242, 179, 61, .12); }
