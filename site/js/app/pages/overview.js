@@ -13,6 +13,18 @@ export function nightCard(key) {
     <span class="tile-i">${ROLES[r].icon}</span><span class="tile-l">${ROLES[r].label}</span><span class="tile-v">${n.roleCounts[r] || 0}</span></button>`);
   const hint = [n.roleCounts.Late ? `${n.roleCounts.Late} late` : "", n.roleCounts.Bench ? `${n.roleCounts.Bench} bench` : "", "click a role to see who signed up"].filter(Boolean).join(" · ");
 
+  // who answered Late / Tentative / Absent (a section only appears when someone gave that answer)
+  const rbAll = rosterByName();
+  const STATUS_LISTS = [["late", "🕐", "Late"], ["tentative", "❓", "Tentative"], ["absence", "🚫", "Absent"]];
+  const statusLists = STATUS_LISTS.map(([kind, icon, title]) => {
+    const who = n.signedUp.filter(s => s.kind === kind);
+    if (!who.length) return "";
+    return html`<div class="missing">
+      <h3>${icon} ${title} (${who.length})</h3>
+      <div class="chips">${who.map(s => html`<span class="chip" title="${s.at ? "responded " + fmtShort(s.at) : ""}">${nameSpan(s.name, (rbAll[s.name] || {}).class)}</span>`)}</div>
+    </div>`;
+  });
+
   let rolePanel = "";
   if (open) {
     const rb = rosterByName();
@@ -43,6 +55,7 @@ export function nightCard(key) {
     <div class="tiles">${roleTiles}</div>
     <p class="muted small tiles-hint">${hint}</p>
     ${rolePanel}
+    ${statusLists}
     <div class="missing">
       <h3>❌ Not signed up (${n.missing.length})</h3>
       ${n.missing.length ? html`<div class="chips">${n.missing.map(nm => html`<span class="chip">${nameSpan(nm, (rosterByName()[nm] || {}).class)}</span>`)}</div>` : html`<p class="good-t">Everyone has responded 🎉</p>`}
@@ -88,4 +101,3 @@ export function pageOverview() {
     <div class="grid two">${nightCard("monday")}${nightCard("wednesday")}</div>
     <div class="grid two">${nightBuffs("monday")}${nightBuffs("wednesday")}</div>`;
 }
-
